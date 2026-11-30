@@ -29,6 +29,18 @@ fi
 cat "$dir/reply"
 "#;
 
+/// Answers the way `agy` does with `--output-format json`, and lists what it is told to forget.
+const FAKE_ANTIGRAVITY: &str = r#"#!/bin/sh
+dir="$(dirname "$0")"
+if [ "$1" = conversations ]; then
+    echo "$@" >> "$dir/agy-forgot"
+    exit 0
+fi
+echo "$@" > "$dir/agy-args"
+cat > /dev/null
+cat "$dir/agy-reply"
+"#;
+
 /// One tier's name opens another's, as `Economy` and `Economy (Swarm)` do in the packaged standards.
 const TIERS: [&str; 3] = ["Thrifty: one agent.", "Lavish: ten agents.", "Lavish (Swarm): a hundred agents."];
 
@@ -261,6 +273,10 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+fn read_json_text(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
 fn append_line(file: &Path, entry: Value) {
     let mut file = fs::OpenOptions::new().create(true).append(true).open(file).unwrap();
     writeln!(file, "{entry}").unwrap();
@@ -320,6 +336,13 @@ fn registered_hooks_deliver_the_core_to_sessions_and_subagents() {
                 .contains(core.trim()));
         }
     }
+
+    let antigravity = read_json(&sandbox.home.join(".gemini/config/hooks.json"));
+    let registered_command = antigravity["jarvis"]["SessionStart"][0]["command"].as_str().unwrap();
+    let reply = sandbox.run_hook(registered_command, &json!({ "hookEventName": "SessionStart" }));
+    let reply: Value = serde_json::from_slice(&reply.stdout).unwrap();
+    let added_to_the_conversation = &reply["injectSteps"][0]["systemMessage"]["systemMessage"];
+    assert!(added_to_the_conversation.as_str().unwrap().contains(core.trim()));
 }
 
 #[test]
@@ -394,6 +417,86 @@ fn codex_holds_back_spawned_agents_until_the_owner_types_a_tier() {
     assert_eq!(gate.refusal(None), None);
     append_line(rollout, codex_message("now something else"));
     assert!(gate.refusal(None).is_some());
+}
+
+#[test]
+fn antigravity_holds_back_agents_until_the_owners_last_message_picks_a_tier() {
+    let sandbox = Sandbox::new();
+    sandbox.install_tiers();
+    let gate = &read_json(&sandbox.home.join(".gemini/config/hooks.json"))["jarvis"]["PreToolUse"][0];
+    let gated_tools: Vec<&str> = gate["matcher"].as_str().unwrap().split('|').collect();
+    assert!(gated_tools.contains(&"invoke_subagent") && gated_tools.contains(&"run_workflow"));
+    let answer_after = |last_message: &str| {
+        let input = json!({ "hookEventName": "PreToolUse", "lastUserInput": last_message });
+        let reply = sandbox.run_hook(gate["hooks"][0]["command"].as_str().unwrap(), &input);
+        assert!(reply.status.success());
+        String::from_utf8(reply.stdout).unwrap()
+    };
+
+    let refusal: Value = serde_json::from_str(&answer_after("research this with a few agents")).unwrap();
+    assert_eq!(refusal["decision"], "deny");
+    assert!(TIERS.iter().all(|tier| refusal["reason"].as_str().unwrap().contains(tier)));
+    assert_eq!(answer_after("Lavish (Swarm)"), "");
+    assert_eq!(answer_after(""), "", "a subagent, which no owner has written to");
+}
+
+#[test]
+fn antigravity_keeps_the_jarvis_hooks_under_a_name_of_their_own() {
+    let sandbox = Sandbox::new();
+    let hooks_file = sandbox.home.join(".gemini/config/hooks.json");
+    let hooks_before = r#"{"mine":{"enabled":false,"SessionStart":[{"type":"command","command":"echo jarvis hook antigravity SessionStart"}],"PreToolUse":[{"matcher":"run_command","hooks":[{"command":"echo mine"}]}]}}"#;
+    fs::create_dir_all(hooks_file.parent().unwrap()).unwrap();
+    fs::write(&hooks_file, hooks_before).unwrap();
+
+    sandbox.install();
+    sandbox.install();
+    let installed = read_json(&hooks_file);
+    assert_eq!(installed["mine"], read_json_text(hooks_before)["mine"]);
+    assert_eq!(installed["jarvis"]["SessionStart"].as_array().unwrap().len(), 1);
+    assert_eq!(installed["jarvis"]["PreToolUse"].as_array().unwrap().len(), 1);
+    assert!(installed["jarvis"].get("SubagentStart").is_none());
+
+    let mut switched_off = installed.clone();
+    switched_off["jarvis"]["enabled"] = json!(false);
+    switched_off["jarvis"]["PostToolUse"] = json!([]);
+    fs::write(&hooks_file, switched_off.to_string()).unwrap();
+    sandbox.install();
+    assert_eq!(read_json(&hooks_file), switched_off);
+    let status: Value = serde_json::from_slice(&sandbox.jarvis(&["status", "--format", "json"]).stdout).unwrap();
+    let antigravity_rows = status["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["area"] == "Antigravity");
+    assert!(antigravity_rows
+        .clone()
+        .any(|row| row["name"] == "approval" && row["status"] != "ok"));
+
+    assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());
+    let mut remaining = read_json_text(hooks_before);
+    remaining["jarvis"] = json!({ "enabled": false, "PostToolUse": [] });
+    assert_eq!(read_json(&hooks_file), remaining);
+    assert!(!sandbox.home.join(".gemini/config/skills/review").exists());
+    assert!(sandbox.jarvis(&["install", "--agents", "antigravity"]).status.success());
+    assert_eq!(read_json(&hooks_file), switched_off);
+}
+
+#[test]
+fn a_bare_install_sets_up_an_agent_added_since_unless_the_agents_were_named() {
+    let sandbox = Sandbox::new();
+    let antigravity_hooks = sandbox.home.join(".gemini/config/hooks.json");
+    let record = sandbox.home.join(".jarvis/install.json");
+    sandbox.install();
+    fs::write(&record, json!({ "agent_ids": ["claude", "codex"] }).to_string()).unwrap();
+    fs::remove_file(&antigravity_hooks).unwrap();
+
+    sandbox.install();
+    assert!(antigravity_hooks.exists());
+
+    assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());
+    sandbox.install();
+    assert!(!antigravity_hooks.exists());
+    assert_eq!(read_json(&record)["agent_ids"], json!(["claude"]));
 }
 
 #[test]
@@ -682,7 +785,7 @@ fn install_falls_back_to_the_packaged_standards_when_the_last_folder_is_gone() {
     fs::create_dir_all(record_file.parent().unwrap()).unwrap();
     fs::write(
         &record_file,
-        r#"{ "standards_source": "/a/folder/that/is/gone", "agent_ids": ["claude"] }"#,
+        r#"{ "standards_source": "/a/folder/that/is/gone", "agent_ids": ["claude"], "agents_were_named": true }"#,
     )
     .unwrap();
 
@@ -836,6 +939,57 @@ fn codex_only_gets_a_run_that_can_fix_in_a_repository_it_trusts() {
     sandbox.commit(&repo, "more.rs", "fn more() {}\n");
     assert!(sandbox.push(&repo).status.success());
     assert!(!fs::read_to_string(&codex_args).unwrap().contains("--sandbox"));
+}
+
+#[test]
+fn antigravity_replies_in_json_is_forgotten_afterwards_and_only_fixes_in_a_repository_it_trusts() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    let programs = sandbox.fake_programs_dir();
+    let antigravity_settings = sandbox.home.join(".gemini/antigravity-cli/settings.json");
+    let replies = |review: &str| {
+        let reply = json!({ "conversation_id": "kept-by-agy", "status": "SUCCESS", "response": review });
+        fs::write(programs.join("agy-reply"), reply.to_string()).unwrap();
+    };
+    let settings_given = || fs::read_to_string(programs.join("agy-args")).unwrap();
+    sandbox.write_program("agy", FAKE_ANTIGRAVITY);
+    fs::create_dir_all(antigravity_settings.parent().unwrap()).unwrap();
+    fs::write(&antigravity_settings, r#"{"model":"mine","trustedWorkspaces":["."]}"#).unwrap();
+    fs::write(
+        sandbox.home.join(".jarvis/settings.toml"),
+        "[review]\nagent = \"antigravity\"\nfix = true\n",
+    )
+    .unwrap();
+
+    replies("VERDICT: PASS");
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    assert!(sandbox.push(&repo).status.success());
+    assert!(settings_given().contains("write_file(*)"));
+    assert_eq!(sandbox.fixing_recorded_for(&sandbox.head(&repo)), "read-only-agent");
+    assert!(fs::read_to_string(programs.join("agy-forgot")).unwrap().contains("kept-by-agy"));
+
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
+    let settings = read_json(&antigravity_settings);
+    assert_eq!(settings["model"], "mine");
+    assert_eq!(settings["trustedWorkspaces"], json!([".", repo.to_str().unwrap()]));
+    sandbox.commit(&repo, "more.rs", "fn more() {}\n");
+    assert!(sandbox.push(&repo).status.success());
+    assert!(settings_given().contains("command(git commit)") && !settings_given().contains("write_file(*)"));
+
+    fs::write(
+        programs.join("agy-reply"),
+        r#"{"error":"missing response","detail":"VERDICT: FAIL"}"#,
+    )
+    .unwrap();
+    sandbox.commit(&repo, "another.rs", "fn another() {}\n");
+    assert!(sandbox.push(&repo).status.success());
+
+    replies("bad.rs:1 breaks a standard\nVERDICT: FAIL");
+    sandbox.commit(&repo, "bad.rs", "fn bad() {}\n");
+    let refused = sandbox.push(&repo);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("bad.rs:1 breaks a standard"));
 }
 
 #[test]

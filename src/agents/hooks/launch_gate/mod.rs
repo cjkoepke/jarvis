@@ -1,3 +1,4 @@
+mod antigravity;
 mod claude;
 mod claude_transcript;
 mod codex;
@@ -17,7 +18,7 @@ use tiers::{Tier, ORCHESTRATION_SKILL};
 pub static HOOK: Hook = Hook {
     name: "launch gate",
     status_message: "jarvis: orchestration tier",
-    providers: &[claude::PROVIDER, codex::PROVIDER],
+    providers: &[claude::PROVIDER, codex::PROVIDER, antigravity::PROVIDER],
 };
 
 const TIERS: CheckSubject = CheckSubject {
@@ -31,7 +32,7 @@ const HOW_LONG_IT_HOLDS: &str = "Their pick lets agents start until their next m
 /// How one agent has its owner asked, and where it keeps what they said.
 struct Asking {
     instruction: fn(&[Tier]) -> &'static str,
-    owners_pick: fn(&Path, &[Tier]) -> Result<Pick>,
+    owners_pick: fn(&HookInput, &[Tier]) -> Result<Pick>,
 }
 
 /// Holds back a call from the main conversation until the owner has picked a tier since their
@@ -46,13 +47,16 @@ fn hold(standards: &Standards, asking: &Asking) -> Result<Reply> {
     if input.from_subagent {
         return Ok(Reply::Nothing);
     }
-    let session_log = input.transcript.context("the agent named no session log")?;
-    Ok(match (asking.owners_pick)(&session_log, &tiers)? {
+    Ok(match (asking.owners_pick)(&input, &tiers)? {
         Pick::Made | Pick::NoOwner => Reply::Nothing,
         Pick::NotMade => Reply::Deny {
             reason: refusal((asking.instruction)(&tiers), &tiers),
         },
     })
+}
+
+fn session_log(input: &HookInput) -> Result<&Path> {
+    input.transcript.as_deref().context("the agent named no session log")
 }
 
 fn ask_for_a_typed_tier(_tiers: &[Tier]) -> &'static str {

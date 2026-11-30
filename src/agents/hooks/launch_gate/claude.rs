@@ -1,7 +1,8 @@
+use super::session::Pick;
 use super::tiers::Tier;
 use super::{claude_transcript, Asking};
 use crate::agents::claude::Claude;
-use crate::agents::hooks::{Provider, Reply, Trigger};
+use crate::agents::hooks::{HookInput, Provider, Reply, Trigger};
 use crate::standards::Standards;
 use anyhow::Result;
 
@@ -21,13 +22,11 @@ AskUserQuestion which tier to use, one option per tier, each label starting with
 const QUESTION_OPTIONS: std::ops::RangeInclusive<usize> = 2..=4;
 
 fn hold(standards: &Standards) -> Result<Reply> {
-    super::hold(
-        standards,
-        &Asking {
-            instruction,
-            owners_pick: claude_transcript::owners_pick,
-        },
-    )
+    super::hold(standards, &Asking { instruction, owners_pick })
+}
+
+fn owners_pick(input: &HookInput, tiers: &[Tier]) -> Result<Pick> {
+    claude_transcript::owners_pick(super::session_log(input)?, tiers)
 }
 
 fn instruction(tiers: &[Tier]) -> &'static str {

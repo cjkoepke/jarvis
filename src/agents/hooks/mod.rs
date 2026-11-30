@@ -12,6 +12,14 @@ use crate::check::Check;
 use crate::standards::Standards;
 use anyhow::Result;
 
+/// How an agent keeps hooks in its file, and the JSON it hands a hook and reads back from it.
+#[derive(Clone, Copy)]
+pub enum Convention {
+    /// Claude Code's, which Codex follows.
+    ClaudeCode,
+    Antigravity,
+}
+
 /// Something jarvis has agents run at set moments of a session.
 pub struct Hook {
     pub name: &'static str,

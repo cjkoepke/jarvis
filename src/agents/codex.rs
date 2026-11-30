@@ -1,3 +1,4 @@
+use super::hooks::Convention;
 use super::{codex_models, codex_repo, codex_trust, Agent, Approval, ReviewModel, ReviewRun};
 use crate::check::requirement::Requirement;
 use crate::git::repo::Repo;
@@ -41,6 +42,10 @@ impl Agent for Codex {
 
     fn hooks_file(&self, env: &Env) -> PathBuf {
         env.home.join(".codex/hooks.json")
+    }
+
+    fn hook_convention(&self) -> Convention {
+        Convention::ClaudeCode
     }
 
     fn skills_dir(&self, env: &Env) -> PathBuf {

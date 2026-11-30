@@ -1,3 +1,4 @@
+mod antigravity;
 mod claude;
 mod codex;
 
@@ -9,10 +10,10 @@ use anyhow::Result;
 pub static HOOK: Hook = Hook {
     name: "core delivery",
     status_message: "jarvis: working standards",
-    providers: &[claude::PROVIDER, codex::PROVIDER],
+    providers: &[claude::PROVIDER, codex::PROVIDER, antigravity::PROVIDER],
 };
 
-/// Both agents name these events alike.
+/// Claude Code and Codex name these events alike.
 const AS_A_SESSION_OR_A_SUBAGENT_STARTS: &[Trigger] = &[
     Trigger {
         event: "SessionStart",

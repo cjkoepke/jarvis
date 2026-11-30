@@ -15,7 +15,9 @@ use std::process::ExitCode;
 pub fn run(env: &Env, args: &InstallArgs) -> Result<ExitCode> {
     let previous = InstallRecord::load(env);
     let source = standards_source(env, args, previous.as_ref())?;
-    let agents = agents::chosen(agent_ids(args, previous.as_ref()))?;
+    let named_agents = named_agent_ids(args, previous.as_ref());
+    let agents_were_named = !named_agents.is_empty();
+    let agents = agents::chosen(named_agents)?;
 
     let standards = replace_installed_standards(env, &source)?;
     let own = match custom::pieces(&env.custom_standards_dir())?.len() {
@@ -43,6 +45,7 @@ pub fn run(env: &Env, args: &InstallArgs) -> Result<ExitCode> {
     let mut record = InstallRecord {
         standards_source: source.folder().map(Path::to_path_buf),
         agent_ids,
+        agents_were_named,
         ast_grep_installed_by: previous.map(|record| record.ast_grep_installed_by).unwrap_or_default(),
     };
     record.save(env)?;
@@ -96,9 +99,11 @@ fn standards_source(env: &Env, args: &InstallArgs, previous: Option<&InstallReco
     Ok(source)
 }
 
-fn agent_ids<'a>(args: &'a InstallArgs, previous: Option<&'a InstallRecord>) -> &'a [String] {
+/// Empty stands for every agent. A bare install keeps the agents an earlier `--agents` named.
+/// Where nobody named any, it takes them all again, so it sets up one added by an update.
+fn named_agent_ids<'a>(args: &'a InstallArgs, previous: Option<&'a InstallRecord>) -> &'a [String] {
     match previous {
-        Some(record) if args.agents.is_empty() => &record.agent_ids,
+        Some(record) if args.agents.is_empty() && record.agents_were_named => &record.agent_ids,
         _ => &args.agents,
     }
 }

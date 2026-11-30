@@ -93,7 +93,7 @@ pub struct InstallArgs {
     #[arg(
         long,
         value_delimiter = ',',
-        help = "Agents to set up, comma-separated. Defaults to the last install's agents, then all of them."
+        help = "Agents to set up, comma-separated. Defaults to the agents last named here, then all of them."
     )]
     pub agents: Vec<String>,
 }
