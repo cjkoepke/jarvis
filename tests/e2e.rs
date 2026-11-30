@@ -955,7 +955,7 @@ fn antigravity_replies_in_json_is_forgotten_afterwards_and_only_fixes_in_a_repos
     let settings_given = || fs::read_to_string(programs.join("agy-args")).unwrap();
     sandbox.write_program("agy", FAKE_ANTIGRAVITY);
     fs::create_dir_all(antigravity_settings.parent().unwrap()).unwrap();
-    fs::write(&antigravity_settings, r#"{"model":"mine","trustedWorkspaces":["/elsewhere"]}"#).unwrap();
+    fs::write(&antigravity_settings, r#"{"model":"mine","trustedWorkspaces":["."]}"#).unwrap();
     fs::write(
         sandbox.home.join(".jarvis/settings.toml"),
         "[review]\nagent = \"antigravity\"\nfix = true\n",
@@ -972,7 +972,7 @@ fn antigravity_replies_in_json_is_forgotten_afterwards_and_only_fixes_in_a_repos
     assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     let settings = read_json(&antigravity_settings);
     assert_eq!(settings["model"], "mine");
-    assert_eq!(settings["trustedWorkspaces"], json!(["/elsewhere", repo.to_str().unwrap()]));
+    assert_eq!(settings["trustedWorkspaces"], json!([".", repo.to_str().unwrap()]));
     sandbox.commit(&repo, "more.rs", "fn more() {}\n");
     assert!(sandbox.push(&repo).status.success());
     assert!(settings_given().contains("command(git commit)") && !settings_given().contains("write_file(*)"));

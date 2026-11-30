@@ -5,7 +5,7 @@ use crate::git::repo::Repo;
 use crate::paths::Env;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 const TRUSTED_FOLDERS: &str = "trustedWorkspaces";
 
@@ -59,8 +59,11 @@ fn trusted_folders(settings_file: &Path) -> Result<Vec<Value>> {
 
 /// Antigravity lists a folder the way the person reached it, which can be through a symlink.
 fn holds(trusted: &[Value], folder: &Path) -> bool {
-    let listed = trusted.iter().filter_map(Value::as_str).map(PathBuf::from);
-    listed
-        .map(|listed| listed.canonicalize().unwrap_or(listed))
+    trusted
+        .iter()
+        .filter_map(Value::as_str)
+        .map(Path::new)
+        .filter(|listed| listed.is_absolute())
+        .filter_map(|listed| listed.canonicalize().ok())
         .any(|listed| listed == folder)
 }
