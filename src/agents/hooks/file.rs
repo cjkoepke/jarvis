@@ -7,8 +7,6 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
 
-const TITLE: &str = "jarvis: working standards";
-
 pub fn register(agent: &dyn Agent, env: &Env) -> Result<()> {
     let path = agent.hooks_file(env);
     let mut config = json_config::read(&path)?;
@@ -24,7 +22,11 @@ pub fn register(agent: &dyn Agent, env: &Env) -> Result<()> {
         let groups = groups
             .as_array_mut()
             .with_context(|| format!("`hooks.{event}` in {} is not a list", path.display()))?;
-        let handler = json!({ "type": "command", "command": env.shell_command(&subcommand(agent, event)), "statusMessage": TITLE });
+        let handler = json!({
+            "type": "command",
+            "command": env.shell_command(&subcommand(agent, event)),
+            "statusMessage": placement.hook.status_message,
+        });
         groups.push(match placement.trigger.matcher {
             Some(matcher) => json!({ "matcher": matcher, "hooks": [handler] }),
             None => json!({ "hooks": [handler] }),

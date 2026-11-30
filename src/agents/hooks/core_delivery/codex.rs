@@ -1,17 +1,8 @@
 use crate::agents::codex::Codex;
-use crate::agents::hooks::{Provider, Trigger};
+use crate::agents::hooks::Provider;
 
 pub const PROVIDER: Provider = Provider {
     agent: &Codex,
-    triggers: &[
-        Trigger {
-            event: "SessionStart",
-            matcher: None,
-        },
-        Trigger {
-            event: "SubagentStart",
-            matcher: None,
-        },
-    ],
+    triggers: super::AS_A_SESSION_OR_A_SUBAGENT_STARTS,
     reply: super::the_core,
 };

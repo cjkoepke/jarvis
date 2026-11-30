@@ -8,12 +8,15 @@ pub use input::HookInput;
 pub use reply::Reply;
 
 use super::Agent;
+use crate::check::Check;
 use crate::standards::Standards;
 use anyhow::Result;
 
 /// Something jarvis has agents run at set moments of a session.
 pub struct Hook {
     pub name: &'static str,
+    /// What the agent shows while the hook runs.
+    pub status_message: &'static str,
     pub providers: &'static [Provider],
 }
 
@@ -53,6 +56,11 @@ pub fn placements(agent: &dyn Agent) -> Vec<Placement> {
         }
     }
     placements
+}
+
+/// What `status` shows of the standards the hooks work from.
+pub fn checks(standards: &Standards) -> Vec<Check> {
+    vec![launch_gate::check(standards)]
 }
 
 /// The handler a registered `jarvis hook <agent> <event>` runs.
