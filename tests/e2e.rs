@@ -458,6 +458,7 @@ fn antigravity_keeps_the_jarvis_hooks_under_a_name_of_their_own() {
 
     let mut switched_off = installed.clone();
     switched_off["jarvis"]["enabled"] = json!(false);
+    switched_off["jarvis"]["PostToolUse"] = json!([]);
     fs::write(&hooks_file, switched_off.to_string()).unwrap();
     sandbox.install();
     assert_eq!(read_json(&hooks_file), switched_off);
@@ -472,8 +473,12 @@ fn antigravity_keeps_the_jarvis_hooks_under_a_name_of_their_own() {
         .any(|row| row["name"] == "approval" && row["status"] != "ok"));
 
     assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());
-    assert_eq!(read_json(&hooks_file), read_json_text(hooks_before));
+    let mut remaining = read_json_text(hooks_before);
+    remaining["jarvis"] = json!({ "enabled": false, "PostToolUse": [] });
+    assert_eq!(read_json(&hooks_file), remaining);
     assert!(!sandbox.home.join(".gemini/config/skills/review").exists());
+    assert!(sandbox.jarvis(&["install", "--agents", "antigravity"]).status.success());
+    assert_eq!(read_json(&hooks_file), switched_off);
 }
 
 #[test]

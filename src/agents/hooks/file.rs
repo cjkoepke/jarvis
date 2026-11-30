@@ -15,15 +15,10 @@ const ANTIGRAVITY_TABLE: &str = "jarvis";
 const HANDLERS: &str = "hooks";
 const SWITCH: &str = "enabled";
 
-enum TableCleanup {
-    KeepSwitch,
-    DropIfOnlySwitch,
-}
-
 pub fn register(agent: &dyn Agent, env: &Env) -> Result<()> {
     let path = agent.hooks_file(env);
     let mut config = json_config::read(&path)?;
-    remove_jarvis_hooks(agent, &mut config, TableCleanup::KeepSwitch);
+    remove_jarvis_hooks(agent, &mut config);
 
     let convention = agent.hook_convention();
     let table = table_jarvis_writes(convention);
@@ -48,7 +43,7 @@ pub fn unregister(agent: &dyn Agent, env: &Env) -> Result<()> {
         return Ok(());
     }
     let mut config = json_config::read(&path)?;
-    if !remove_jarvis_hooks(agent, &mut config, TableCleanup::DropIfOnlySwitch) {
+    if !remove_jarvis_hooks(agent, &mut config) {
         return Ok(());
     }
     if config.is_empty() {
@@ -166,7 +161,7 @@ fn is_jarvis_hook(agent: &dyn Agent, handler: &Value) -> bool {
 
 /// Returns whether anything was removed. What jarvis leaves empty goes with it: a group, an
 /// event's list, and the table that held them.
-fn remove_jarvis_hooks(agent: &dyn Agent, config: &mut Config, cleanup: TableCleanup) -> bool {
+fn remove_jarvis_hooks(agent: &dyn Agent, config: &mut Config) -> bool {
     let mut removed_any = false;
     for table in tables_in(agent.hook_convention(), config) {
         let Some(events) = config.get_mut(&table).and_then(Value::as_object_mut) else {
@@ -176,10 +171,7 @@ fn remove_jarvis_hooks(agent: &dyn Agent, config: &mut Config, cleanup: TableCle
             continue;
         }
         removed_any = true;
-        events.retain(|_, entries| !entries.as_array().is_some_and(|entries| entries.is_empty()));
-        let only_switch_remains =
-            matches!(cleanup, TableCleanup::DropIfOnlySwitch) && table == ANTIGRAVITY_TABLE && events.keys().all(|key| key == SWITCH);
-        if events.is_empty() || only_switch_remains {
+        if events.is_empty() {
             config.shift_remove(&table);
         }
     }
@@ -188,7 +180,11 @@ fn remove_jarvis_hooks(agent: &dyn Agent, config: &mut Config, cleanup: TableCle
 
 fn remove_jarvis_hooks_from(agent: &dyn Agent, events: &mut Config) -> bool {
     let mut removed_any = false;
-    for entries in events.values_mut().filter_map(Value::as_array_mut) {
+    events.retain(|_, value| {
+        let Some(entries) = value.as_array_mut() else {
+            return true;
+        };
+        let before = entries.len();
         entries.retain_mut(|entry| {
             let Some(handlers) = entry.get_mut(HANDLERS).and_then(Value::as_array_mut) else {
                 let is_a_bare_jarvis_handler = is_jarvis_hook(agent, entry);
@@ -202,6 +198,7 @@ fn remove_jarvis_hooks_from(agent: &dyn Agent, events: &mut Config) -> bool {
             let group_is_now_empty = removed_here && handlers.is_empty();
             !group_is_now_empty
         });
-    }
+        before == 0 || !entries.is_empty()
+    });
     removed_any
 }
