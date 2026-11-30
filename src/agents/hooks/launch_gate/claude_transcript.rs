@@ -19,12 +19,15 @@ pub fn owners_pick(transcript: &Path, tiers: &[Tier]) -> Result<Pick> {
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
             return;
         };
-        if entry["isSidechain"] == true {
+        if entry["isSidechain"] == true || entry["isMeta"] == true {
             return;
         }
         if let Some(message) = typed_message(&entry) {
             session.owner_wrote(&message, tiers);
-        } else if entry["type"] == "user" && entry["toolUseResult"].is_object() {
+        } else if entry["type"] == "user"
+            && entry["origin"]["kind"].as_str().is_none_or(|kind| kind == OWNER)
+            && entry["toolUseResult"].is_object()
+        {
             session.owner_answered(answers_pick_tier(&entry["toolUseResult"], tiers));
         }
     })?;

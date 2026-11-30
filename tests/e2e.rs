@@ -339,6 +339,10 @@ fn starting_agents_waits_until_the_owner_picks_a_tier_the_standards_offer() {
     append_line(transcript, answered_question("Which hotel?", &["Thrifty", "Downtown"], "Thrifty"));
     assert!(gate.refusal(None).is_some());
     let labels = ["Thrifty (Recommended)", "Lavish", "Lavish (Swarm)"];
+    let mut notification = answered_question("Which tier?", &labels, labels[0]);
+    notification["origin"] = json!({ "kind": "task-notification" });
+    append_line(transcript, notification);
+    assert!(gate.refusal(None).is_some());
     append_line(transcript, answered_question("Which tier?", &labels, "Please skip Lavish"));
     assert!(gate.refusal(None).is_some());
     append_line(transcript, answered_question("Which tier?", &labels, "Lavish (Swarm)"));
@@ -359,7 +363,7 @@ fn starting_agents_waits_until_the_owner_picks_a_tier_the_standards_offer() {
 
     append_line(transcript, typed_prompt("now something else"));
     assert!(gate.refusal(None).is_some());
-    append_line(transcript, typed_prompt("lavish, go"));
+    append_line(transcript, typed_prompt("lavish\ngo"));
     assert_eq!(gate.refusal(None), None);
 
     append_line(transcript, sent_while_working("stop, no more agents"));

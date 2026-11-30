@@ -1,10 +1,9 @@
 use crate::standards::Standards;
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::fs;
 
 pub const ORCHESTRATION_SKILL: &str = "orchestration";
 const MARKDOWN_EMPHASIS: [char; 3] = ['*', '_', '`'];
-const BULLETS: [&str; 3] = ["- ", "* ", "+ "];
-const CODE_FENCE: &str = "```";
 
 /// One way of running agents the orchestration skill offers the owner, written there as a
 /// sub-item such as `Economy: Cap at 25 agents, third-tier models, xhigh effort.`
@@ -24,10 +23,10 @@ impl Tier {
     /// with another word on that line, or when it calls the name a tier anywhere. Case is ignored.
     pub fn is_picked_by(&self, words: &str) -> bool {
         let words = words.trim().to_lowercase();
-        let opens_with_the_name = self.rest_after_name(&words).is_some_and(|rest| {
-            let next = rest.trim_start_matches([' ', '\t']).chars().next();
-            is_word_edge(next)
-        });
+        let first_line = words.lines().next().unwrap_or_default();
+        let opens_with_the_name = self
+            .rest_after_name(first_line)
+            .is_some_and(|rest| !rest.contains(char::is_alphanumeric));
         opens_with_the_name || contains_word(&words, &format!("{} tier", self.name.to_lowercase()))
     }
 
@@ -52,32 +51,31 @@ pub fn offered(standards: &Standards) -> Vec<Tier> {
 /// `Name: what it means`. Naming the list item would tie the gate to the skill's wording, and
 /// reading every sub-item of the skill would make a tier of any that holds a colon.
 fn parse(skill: &str) -> Vec<Tier> {
-    let mut inside_code = false;
-    let mut sub_lists: Vec<Vec<Option<Tier>>> = vec![Vec::new()];
-    for line in skill.lines() {
-        if line.trim_start().starts_with(CODE_FENCE) {
-            inside_code = !inside_code;
-            continue;
-        }
-        if inside_code || line.trim().is_empty() {
-            continue;
-        }
-        if !line.starts_with(char::is_whitespace) {
-            sub_lists.push(Vec::new());
-        } else if let (Some(sub_list), Some(item)) = (sub_lists.last_mut(), list_item(line)) {
-            sub_list.push(tier_in(item));
+    let mut children: Vec<Vec<Option<Tier>>> = Vec::new();
+    let mut ancestors: Vec<usize> = Vec::new();
+    let markdown = Parser::new_ext(skill, Options::ENABLE_YAML_STYLE_METADATA_BLOCKS);
+    for (event, range) in markdown.into_offset_iter() {
+        match event {
+            Event::Start(Tag::Item) => {
+                if let Some(&parent) = ancestors.last() {
+                    let first_line = skill[range].lines().next().unwrap_or_default().trim_start();
+                    let tier = first_line.split_once(char::is_whitespace).and_then(|(_, item)| tier_in(item));
+                    children[parent].push(tier);
+                }
+                ancestors.push(children.len());
+                children.push(Vec::new());
+            }
+            Event::End(TagEnd::Item) => {
+                ancestors.pop();
+            }
+            _ => {}
         }
     }
-    sub_lists
+    children
         .into_iter()
         .find(|sub_list| !sub_list.is_empty() && sub_list.iter().all(Option::is_some))
         .map(|sub_list| sub_list.into_iter().flatten().collect())
         .unwrap_or_default()
-}
-
-fn list_item(line: &str) -> Option<&str> {
-    let line = line.trim();
-    BULLETS.iter().find_map(|bullet| line.strip_prefix(bullet))
 }
 
 /// The colon may sit inside the emphasis, as in `**Name:** what it means`.
@@ -122,8 +120,9 @@ mod tests {
     #[test]
     fn tiers_are_the_first_sub_list_whose_items_are_all_named() {
         let skill = "---\nname: orchestration\n---\n\n\
+            # Background\n  - Note: a top-level bullet.\n\n\
             - Keep to these:\n  - Review what an agent wrote.\n  - Note: say what you skipped.\n\
-            - Before starting, present the following options:\n  - **Cheap:** one agent.\n\n  * Cheap (Swarm): many agents.\n\
+            - Before starting, present the following options:\n  - **Cheap:** one agent.\n    - Additional detail.\n\n  * Cheap (Swarm): many agents.\n\
             - Only use agents for:\n  - Research: reading many pages.\n\
             ```\n  - key: value\n```\n";
         assert_eq!(names(skill), ["Cheap", "Cheap (Swarm)"]);
@@ -142,7 +141,8 @@ mod tests {
         assert!(balanced.starts_label("Balanced (Recommended)"));
         assert!(!balanced.starts_label("Unbalanced"));
 
-        assert!(balanced.is_picked_by("balanced, and keep it short"));
+        assert!(!balanced.is_picked_by("balanced, and keep it short"));
+        assert!(balanced.is_picked_by("Balanced."));
         assert!(balanced.is_picked_by("Balanced\nreview the change with two agents"));
         assert!(balanced.is_picked_by("Do it on the Balanced tier."));
         assert!(!balanced.is_picked_by("Balanced trees are slowing the page, look into it with agents"));
