@@ -12,6 +12,10 @@ pub struct InstallRecord {
     #[serde(default)]
     pub standards_source: Option<PathBuf>,
     pub agent_ids: Vec<String>,
+    /// Whether `--agents` named them. Agents nobody named are every agent the installing
+    /// binary supported, which a later binary may have added to.
+    #[serde(default)]
+    pub agents_were_named: bool,
     /// Every package manager an install put ast-grep on the machine with, which `uninstall`
     /// removes it with. Empty when ast-grep was already there.
     #[serde(default)]

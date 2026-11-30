@@ -56,7 +56,8 @@ agent session.
   the global git config (Git 2.54 or newer). The standards are the ones
   packaged in the binary, or those of a folder named with `--standards`, with
   the person's own from `~/.jarvis/custom` laid over them. A bare
-  `jarvis install` reuses the folder and agents of the last install. When that
+  `jarvis install` reuses the folder of the last install, and the agents last
+  named with `--agents`. Where none were named it sets up every agent. When that
   folder is gone it goes back to the packaged standards, as `--packaged` does.
   A folder inside `~/.jarvis` is refused, because an install would then read
   what it wrote. Skills an earlier install delivered that the standards no
@@ -404,6 +405,12 @@ agent session.
   and IDE all read. Its CLI reads Codex's `~/.agents/skills` too, and takes
   the copy under `~/.gemini` where both hold a skill
   (https://antigravity.google/docs/skills).
+- **Which agents a bare install takes.** `install.json` holds the agents an
+  install set up and whether `--agents` named them. A list alone cannot tell a
+  choice from the default of every agent, and an update that brings a new
+  agent would then never set it up. So a named list stays as it is, and
+  agents nobody named are every agent the binary supports. A record from
+  before this was kept counts as naming none.
 - **Install order.** The standards are put together in `~/.jarvis/standards.next`
   and loaded there before they take the place of the installed ones, so a
   broken source or custom folder never replaces a working install.

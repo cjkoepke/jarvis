@@ -129,7 +129,7 @@ is reviewed. Two things come first where they apply:
 
 | Command | What it does |
 | --- | --- |
-| `jarvis install` | Copy the standards, register the agent hooks and the git pre-push review, and install ast-grep if it is missing. Run it again after your standards change: a bare run reuses the standards folder and agents of the last install, and the first uses the packaged standards and every agent. |
+| `jarvis install` | Copy the standards, register the agent hooks and the git pre-push review, and install ast-grep if it is missing. Run it again after your standards change: a bare run reuses the standards folder of the last install and the agents you last named with `--agents`. Without those it uses the packaged standards and every agent, so it also sets up an agent an update added. |
 | `jarvis install --standards <folder>` | Use a folder holding `core/` and `skills/` in place of the packaged standards. |
 | `jarvis install --packaged` | Go back to the standards packaged with jarvis after an install from a folder. Cannot be combined with `--standards`. |
 | `jarvis install --agents <list>` | Set up only the agents you list, comma-separated: `claude`, `codex`, `antigravity`. One you leave out loses its jarvis hooks and skills. |

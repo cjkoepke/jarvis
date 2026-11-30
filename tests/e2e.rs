@@ -477,6 +477,24 @@ fn antigravity_keeps_the_jarvis_hooks_under_a_name_of_their_own() {
 }
 
 #[test]
+fn a_bare_install_sets_up_an_agent_added_since_unless_the_agents_were_named() {
+    let sandbox = Sandbox::new();
+    let antigravity_hooks = sandbox.home.join(".gemini/config/hooks.json");
+    let record = sandbox.home.join(".jarvis/install.json");
+    sandbox.install();
+    fs::write(&record, json!({ "agent_ids": ["claude", "codex"] }).to_string()).unwrap();
+    fs::remove_file(&antigravity_hooks).unwrap();
+
+    sandbox.install();
+    assert!(antigravity_hooks.exists());
+
+    assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());
+    sandbox.install();
+    assert!(!antigravity_hooks.exists());
+    assert_eq!(read_json(&record)["agent_ids"], json!(["claude"]));
+}
+
+#[test]
 fn a_session_nobody_can_be_asked_in_starts_agents_without_a_pick() {
     let sandbox = Sandbox::new();
     sandbox.install_tiers();
@@ -762,7 +780,7 @@ fn install_falls_back_to_the_packaged_standards_when_the_last_folder_is_gone() {
     fs::create_dir_all(record_file.parent().unwrap()).unwrap();
     fs::write(
         &record_file,
-        r#"{ "standards_source": "/a/folder/that/is/gone", "agent_ids": ["claude"] }"#,
+        r#"{ "standards_source": "/a/folder/that/is/gone", "agent_ids": ["claude"], "agents_were_named": true }"#,
     )
     .unwrap();
 
