@@ -977,6 +977,10 @@ fn antigravity_replies_in_json_is_forgotten_afterwards_and_only_fixes_in_a_repos
     assert!(sandbox.push(&repo).status.success());
     assert!(settings_given().contains("command(git commit)") && !settings_given().contains("write_file(*)"));
 
+    fs::write(programs.join("agy-reply"), r#"{"error":"missing response","detail":"VERDICT: FAIL"}"#).unwrap();
+    sandbox.commit(&repo, "another.rs", "fn another() {}\n");
+    assert!(sandbox.push(&repo).status.success());
+
     replies("bad.rs:1 breaks a standard\nVERDICT: FAIL");
     sandbox.commit(&repo, "bad.rs", "fn bad() {}\n");
     let refused = sandbox.push(&repo);

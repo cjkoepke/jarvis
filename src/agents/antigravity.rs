@@ -4,8 +4,10 @@ use crate::check::requirement::Requirement;
 use crate::git::repo::Repo;
 use crate::paths::Env;
 use crate::process;
+use anyhow::{Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -42,6 +44,7 @@ impl Antigravity {
     /// settings, which `--settings` sets for one run. Without `--print` it reads the prompt on stdin.
     fn headless_command(&self, run: &ReviewRun, settings: &Value) -> Command {
         let mut command = Command::new(EXECUTABLE);
+        command.env("HOME", &run.env.home);
         command.args(["--output-format", "json", "--settings"]).arg(settings.to_string());
         if let Some(model) = run.model {
             command.args(["--model", model]);
@@ -56,12 +59,13 @@ fn reading(folder: &Path) -> String {
 
 /// Antigravity keeps every run, a headless one too, and has no flag against it. It finds a
 /// conversation by the start of its id, so a run that got none is left alone.
-fn forget(conversation_id: &str) {
+fn forget(env: &Env, conversation_id: &str) {
     if conversation_id.trim().is_empty() {
         return;
     }
     if let Ok(mut cleaning) = Command::new(EXECUTABLE)
-        .args(["conversations", "clean", "--yes", conversation_id])
+        .args(["conversations", "clean", "--yes", "--", conversation_id])
+        .env("HOME", &env.home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -142,13 +146,11 @@ impl Agent for Antigravity {
         antigravity_repo::fixing_requirements(self, env, repo)
     }
 
-    fn conclude_review(&self, printed: String) -> String {
-        match serde_json::from_str::<FinishedRun>(&printed) {
-            Ok(run) => {
-                forget(&run.conversation_id);
-                run.response
-            }
-            Err(_) => printed,
-        }
+    fn conclude_review(&self, env: &Env, reply_file: &Path) -> Result<String> {
+        let printed = fs::read_to_string(reply_file)?;
+        let run: FinishedRun = serde_json::from_str(&printed).context("reading Antigravity's review response")?;
+        forget(env, &run.conversation_id);
+        fs::write(reply_file, &run.response)?;
+        Ok(run.response)
     }
 }

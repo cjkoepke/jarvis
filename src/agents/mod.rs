@@ -65,8 +65,8 @@ pub trait Agent: Sync {
 
     /// The reply in what a finished review run printed, for an agent that prints more than its
     /// reply. An agent that keeps a headless run among the person's own drops it here.
-    fn conclude_review(&self, printed: String) -> String {
-        printed
+    fn conclude_review(&self, _env: &Env, reply_file: &Path) -> Result<String> {
+        Ok(std::fs::read_to_string(reply_file)?)
     }
 
     /// What this agent's own settings must hold before a fixing reviewer may edit and

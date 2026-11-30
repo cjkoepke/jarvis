@@ -110,12 +110,11 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
 
     let status = process::wait_within(&mut child, TIME_LIMIT)?
         .with_context(|| format!("the reviewer took longer than {} minutes", TIME_LIMIT.as_secs() / 60))?;
-    let reply = agent.conclude_review(fs::read_to_string(transcript.reply_file())?);
-    fs::write(transcript.reply_file(), &reply)?;
+    let reply = agent.conclude_review(env, &transcript.reply_file());
     if !status.success() {
         let errors = fs::read_to_string(transcript.errors_file()).unwrap_or_default();
         let last_error = errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default();
         bail!("{} stopped with {status}: {last_error}", agent.display_name());
     }
-    Ok(reply)
+    reply
 }
