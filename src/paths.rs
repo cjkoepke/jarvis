@@ -77,7 +77,8 @@ impl Env {
         let aimed_at_this_home = format!(" --home {} {subcommand}", single_quoted(&self.home));
         let quoted_executable = command.strip_suffix(&aimed_at_this_home)?;
         let executable = quoted_executable.strip_prefix('\'')?.strip_suffix('\'')?;
-        Some(PathBuf::from(executable.replace(ESCAPED_QUOTE, "'")))
+        let path = PathBuf::from(executable.replace(ESCAPED_QUOTE, "'"));
+        (single_quoted(&path) == quoted_executable).then_some(path)
     }
 }
 

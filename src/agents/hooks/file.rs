@@ -18,7 +18,7 @@ const SWITCH: &str = "enabled";
 pub fn register(agent: &dyn Agent, env: &Env) -> Result<()> {
     let path = agent.hooks_file(env);
     let mut config = json_config::read(&path)?;
-    remove_jarvis_hooks(agent, &mut config);
+    remove_jarvis_hooks(agent, env, &mut config);
 
     let convention = agent.hook_convention();
     let table = table_jarvis_writes(convention);
@@ -43,7 +43,7 @@ pub fn unregister(agent: &dyn Agent, env: &Env) -> Result<()> {
         return Ok(());
     }
     let mut config = json_config::read(&path)?;
-    if !remove_jarvis_hooks(agent, &mut config) {
+    if !remove_jarvis_hooks(agent, env, &mut config) {
         return Ok(());
     }
     if config.is_empty() {
@@ -76,8 +76,7 @@ pub fn registered(agent: &dyn Agent, env: &Env) -> Vec<RegisteredHook> {
                 continue;
             }
             for (handler_index, handler) in handlers_of(entry).iter().enumerate() {
-                let executable = command_of(handler).and_then(|command| env.executable_in(command, &subcommand));
-                if let Some(executable) = executable {
+                if let Some(executable) = jarvis_executable(env, &subcommand, handler) {
                     registered.push(RegisteredHook {
                         event,
                         group_index,
@@ -99,12 +98,19 @@ pub fn switched_off(agent: &dyn Agent, env: &Env) -> bool {
     };
     let config = json_config::read(&agent.hooks_file(env)).unwrap_or_default();
     let mut named_hooks = config.values().filter_map(Value::as_object);
-    named_hooks.any(|events| events.get(SWITCH) == Some(&Value::Bool(false)) && holds_a_jarvis_hook(agent, events))
+    named_hooks.any(|events| events.get(SWITCH) == Some(&Value::Bool(false)) && holds_a_jarvis_hook(agent, env, events))
 }
 
-fn holds_a_jarvis_hook(agent: &dyn Agent, events: &Config) -> bool {
-    let mut entries = events.values().filter_map(Value::as_array).flatten();
-    entries.any(|entry| handlers_of(entry).iter().any(|handler| is_jarvis_hook(agent, handler)))
+fn holds_a_jarvis_hook(agent: &dyn Agent, env: &Env, events: &Config) -> bool {
+    events.iter().any(|(event, value)| {
+        let subcommand = subcommand(agent, event);
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(handlers_of)
+            .any(|handler| jarvis_executable(env, &subcommand, handler).is_some())
+    })
 }
 
 /// What follows `jarvis --home <home>` on the line an agent runs: `Cmd::Hook` spelled out.
@@ -151,23 +157,21 @@ fn handlers_of(entry: &Value) -> &[Value] {
     }
 }
 
-fn command_of(handler: &Value) -> Option<&str> {
-    handler.get("command").and_then(Value::as_str)
-}
-
-fn is_jarvis_hook(agent: &dyn Agent, handler: &Value) -> bool {
-    command_of(handler).is_some_and(|command| command.contains("jarvis") && command.contains(&format!(" hook {} ", agent.id())))
+fn jarvis_executable(env: &Env, subcommand: &str, handler: &Value) -> Option<PathBuf> {
+    let command = handler.get("command")?.as_str()?;
+    env.executable_in(command, subcommand)
+        .filter(|path| path == &env.jarvis_executable || path.file_name().is_some_and(|name| name == "jarvis"))
 }
 
 /// Returns whether anything was removed. What jarvis leaves empty goes with it: a group, an
 /// event's list, and the table that held them.
-fn remove_jarvis_hooks(agent: &dyn Agent, config: &mut Config) -> bool {
+fn remove_jarvis_hooks(agent: &dyn Agent, env: &Env, config: &mut Config) -> bool {
     let mut removed_any = false;
     for table in tables_in(agent.hook_convention(), config) {
         let Some(events) = config.get_mut(&table).and_then(Value::as_object_mut) else {
             continue;
         };
-        if !remove_jarvis_hooks_from(agent, events) {
+        if !remove_jarvis_hooks_from(agent, env, events) {
             continue;
         }
         removed_any = true;
@@ -178,21 +182,22 @@ fn remove_jarvis_hooks(agent: &dyn Agent, config: &mut Config) -> bool {
     removed_any
 }
 
-fn remove_jarvis_hooks_from(agent: &dyn Agent, events: &mut Config) -> bool {
+fn remove_jarvis_hooks_from(agent: &dyn Agent, env: &Env, events: &mut Config) -> bool {
     let mut removed_any = false;
-    events.retain(|_, value| {
+    events.retain(|event, value| {
         let Some(entries) = value.as_array_mut() else {
             return true;
         };
         let before = entries.len();
+        let subcommand = subcommand(agent, event);
         entries.retain_mut(|entry| {
             let Some(handlers) = entry.get_mut(HANDLERS).and_then(Value::as_array_mut) else {
-                let is_a_bare_jarvis_handler = is_jarvis_hook(agent, entry);
+                let is_a_bare_jarvis_handler = jarvis_executable(env, &subcommand, entry).is_some();
                 removed_any |= is_a_bare_jarvis_handler;
                 return !is_a_bare_jarvis_handler;
             };
             let handlers_before = handlers.len();
-            handlers.retain(|handler| !is_jarvis_hook(agent, handler));
+            handlers.retain(|handler| jarvis_executable(env, &subcommand, handler).is_none());
             let removed_here = handlers.len() != handlers_before;
             removed_any |= removed_here;
             let group_is_now_empty = removed_here && handlers.is_empty();

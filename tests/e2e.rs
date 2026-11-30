@@ -444,7 +444,7 @@ fn antigravity_holds_back_agents_until_the_owners_last_message_picks_a_tier() {
 fn antigravity_keeps_the_jarvis_hooks_under_a_name_of_their_own() {
     let sandbox = Sandbox::new();
     let hooks_file = sandbox.home.join(".gemini/config/hooks.json");
-    let hooks_before = r#"{"mine":{"enabled":false,"SessionStart":[{"type":"command","command":"echo mine"}],"PreToolUse":[{"matcher":"run_command","hooks":[{"command":"echo mine"}]}]}}"#;
+    let hooks_before = r#"{"mine":{"enabled":false,"SessionStart":[{"type":"command","command":"echo jarvis hook antigravity SessionStart"}],"PreToolUse":[{"matcher":"run_command","hooks":[{"command":"echo mine"}]}]}}"#;
     fs::create_dir_all(hooks_file.parent().unwrap()).unwrap();
     fs::write(&hooks_file, hooks_before).unwrap();
 
@@ -977,7 +977,11 @@ fn antigravity_replies_in_json_is_forgotten_afterwards_and_only_fixes_in_a_repos
     assert!(sandbox.push(&repo).status.success());
     assert!(settings_given().contains("command(git commit)") && !settings_given().contains("write_file(*)"));
 
-    fs::write(programs.join("agy-reply"), r#"{"error":"missing response","detail":"VERDICT: FAIL"}"#).unwrap();
+    fs::write(
+        programs.join("agy-reply"),
+        r#"{"error":"missing response","detail":"VERDICT: FAIL"}"#,
+    )
+    .unwrap();
     sandbox.commit(&repo, "another.rs", "fn another() {}\n");
     assert!(sandbox.push(&repo).status.success());
 
