@@ -2,7 +2,7 @@ use super::antigravity::EXECUTABLE;
 use super::ReviewModel;
 use crate::paths::Env;
 use crate::process;
-use std::io::Read;
+use std::io::{Read, Seek};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -14,13 +14,13 @@ pub fn offered(env: &Env) -> Vec<ReviewModel> {
     listing(env).map(|listing| parse(&listing)).unwrap_or_default()
 }
 
-/// The listing is far smaller than a pipe holds, so the fetch never waits on a reader.
 fn listing(env: &Env) -> Option<String> {
+    let mut catalog = tempfile::tempfile_in(&env.home).ok()?;
     let mut fetching = Command::new(EXECUTABLE)
         .arg("models")
         .env("HOME", &env.home)
         .stdin(Stdio::null())
-        .stdout(Stdio::piped())
+        .stdout(catalog.try_clone().ok()?)
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
@@ -29,7 +29,8 @@ fn listing(env: &Env) -> Option<String> {
         return None;
     }
     let mut output = String::new();
-    fetching.stdout.take()?.read_to_string(&mut output).ok()?;
+    catalog.rewind().ok()?;
+    catalog.read_to_string(&mut output).ok()?;
     Some(output)
 }
 
