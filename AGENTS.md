@@ -25,9 +25,11 @@ target/debug/jarvis --home /tmp/jarvis-home uninstall
 
 Without `--home`, `install` and `uninstall` act on the real home directory:
 `~/.claude/settings.json`, `~/.claude/skills`, `~/.codex/hooks.json`,
-`~/.agents/skills`, `~/.gitconfig` and `~/.jarvis`. `repo init` writes
-`~/.claude.json`, `~/.codex/config.toml` and the `.claude/settings.json` of the
-repository it is run in, so try it in a throwaway repository as well.
+`~/.agents/skills`, `~/.gemini/config/hooks.json`, `~/.gemini/config/skills`,
+`~/.gitconfig` and `~/.jarvis`. `repo init` writes `~/.claude.json`,
+`~/.codex/config.toml`, `~/.gemini/antigravity-cli/settings.json` and the
+`.claude/settings.json` of the repository it is run in, so try it in a
+throwaway repository as well.
 
 `install` also installs ast-grep when `ast-grep` is not on `PATH`. A package
 manager puts it on the whole machine, whatever `--home` says, and that home's
@@ -48,7 +50,8 @@ agent session.
 
 - **`install`** writes the standards to `~/.jarvis/standards`, registers
   `SessionStart`, `SubagentStart` and `PreToolUse` hooks for Claude Code and
-  Codex, the last on the tools that start agents, copies
+  Codex and `SessionStart` and `PreToolUse` hooks for Antigravity, the last on
+  the tools that start agents, copies
   the skills to where each agent looks for them, and adds a `pre-push` hook to
   the global git config (Git 2.54 or newer). The standards are the ones
   packaged in the binary, or those of a folder named with `--standards`, with
@@ -78,7 +81,8 @@ agent session.
 - **`pre-push`** is what the git hook runs. It starts the headless agent the
   settings name with the `review` skill. Claude Code may only read files and
   run `git log`, `git show`, `git diff` and `printenv`; Codex runs in its
-  read-only sandbox. Violations refuse the push and are printed to the caller,
+  read-only sandbox; Antigravity runs with its terminal sandbox on and every
+  file write denied. Violations refuse the push and are printed to the caller,
   so an agent that ran `git push` reads them as the command's output. A push
   is reviewed once: after a refusal the next attempt goes out without a review,
   and the push after that is reviewed again. With `review.fix` on, the
@@ -124,8 +128,8 @@ agent session.
 - Every path hangs off `Env::home`, so `--home` moves a whole install. The one
   exception is ast-grep, which a package manager installs for the whole
   machine.
-- Claude Code and Codex stay at parity. A capability added for one agent is
-  added for the other in the same change.
+- Claude Code, Codex and Antigravity stay at parity. A capability added for
+  one agent is added for the others in the same change.
 - Nothing is ever written to the standards source folder. A machine that got
   jarvis as a binary does not have one.
 - No command changes or removes a file in `~/.jarvis/custom`. `clone` only
@@ -175,17 +179,28 @@ agent session.
   `item_completed` event holding a `UserMessage`, and the first
   `session_meta` line says where the session came from: `exec` and a
   subagent have no owner. (https://learn.chatgpt.com/docs/hooks)
+- **Tier pick, Antigravity.** The hook is on `invoke_subagent` and
+  `run_workflow`, which runs a script that starts agents. A matcher has to
+  match a tool's whole name. The owner picks by typing. Antigravity hands
+  every hook the owner's last message as `lastUserInput`, so the pick is read
+  from there and no session log is opened. A subagent is a conversation of
+  its own that other agents write to as system messages, so its
+  `lastUserInput` is empty and its calls go through.
+  (https://antigravity.google/docs/hooks)
 - **Core cap.** Claude Code drops hook context longer than 10,000 characters
   (https://code.claude.com/docs/en/hooks). The cap is 6,000 because a core
   that long stops being followed.
 - **`SubagentStart` as well as `SessionStart`.** Claude Code's built-in
   Explore and Plan sub-agents skip `CLAUDE.md`, so a hook is the only way the
   standards reach them (https://code.claude.com/docs/en/sub-agents).
+  Antigravity has no event for subagents alone and needs none: it starts one
+  as a conversation, which runs `SessionStart` like any other.
 - **Codex approval.** Codex reads `~/.codex/hooks.json` in the shape Claude
   Code uses, but ignores a hook until the person approves it once
   (https://learn.chatgpt.com/docs/hooks). jarvis can only read that approval.
   The state key it looks up follows `hook_key` in
   https://github.com/openai/codex/blob/main/codex-rs/hooks/src/lib.rs.
+  Antigravity runs the hooks in `~/.gemini/config/hooks.json` without asking.
 - **Git hook in config, not `core.hooksPath`.** A hook defined in git config
   runs in addition to a repository's own hooks, so husky, lefthook and
   pre-commit keep working. `core.hooksPath` silently disables `.git/hooks`.
@@ -221,13 +236,16 @@ agent session.
   out: the setting, the refs pushed, uncommitted edits, or an agent that would
   only get a read-only run. Once the reviewer may fix, only it knows why it
   did not, so the review skill has it say so for each violation it leaves.
-- **Fixing permissions.** A review grants a fixing reviewer nothing. The
-  permission to edit and commit comes from each agent's own settings for the
-  repository, so each repository decides what its reviewer may do. Both agents
-  only honour those once the person has trusted the repository in that agent.
-  Where nothing grants the permission, every edit is denied and the reviewer
-  reports its findings like a read-only one. `repo init` writes those settings,
-  and only when a person runs it in the repository.
+- **Fixing permissions.** Where an agent has settings for one repository, a
+  review grants a fixing reviewer nothing. The permission to edit and commit
+  comes from those settings, so each repository decides what its reviewer may
+  do. Claude Code and Codex only honour them once the person has trusted the
+  repository in that agent. Where nothing grants the permission, every edit is
+  denied and the reviewer reports its findings like a read-only one.
+  `repo init` writes those settings, and only when a person runs it in the
+  repository. Antigravity has no settings for one repository besides its
+  trust, so there the fixing run carries the rules itself, and only where the
+  person trusted the repository.
 - **Requirements.** A `Requirement` pairs a check with the remedy jarvis has
   for it, if any. `repo init` applies the remedies of the failed checks and
   `repo audit` offers them, so the two can never disagree about what is
@@ -236,11 +254,11 @@ agent session.
   and tools run in every session of an agent there, so jarvis only records it
   on a yes: the answer to `repo init`, its `--yes`, or a ticked line in
   `repo audit`.
-- **Repository trust.** Neither agent has a command that records trust without
-  a session, so `repo init` writes what the agent's own prompt would. Both
-  look the trust up under the exact folder: a trusted parent folder does not
-  count, and a linked worktree takes the trust of the checkout it was added
-  from. `Repo` works out both folders.
+- **Repository trust.** No agent has a command that records trust without a
+  session, so `repo init` writes what the agent's own prompt would. Claude
+  Code and Codex look the trust up under the exact folder: a trusted parent
+  folder does not count, and a linked worktree takes the trust of the checkout
+  it was added from. `Repo` works out both folders.
 - **Trust, Claude Code.** It is `projects.<folder>.hasTrustDialogAccepted` in
   `~/.claude.json`
   (https://code.claude.com/docs/en/permissions). Without it Claude Code drops
@@ -272,6 +290,43 @@ agent session.
   reached over a socket, which the sandbox counts as network, so network
   access is switched on only when `commit.gpgsign` is set. Neither has any
   effect in a read-only sandbox.
+- **Trust, Antigravity.** It is the checkout's folder in `trustedWorkspaces`
+  in `~/.gemini/antigravity-cli/settings.json`
+  (https://antigravity.google/docs/settings). A listed folder is compared
+  with its symlinks followed, because Antigravity lists a folder the way the
+  person reached it.
+- **Review run, Antigravity.** Its permission rules, `toolPermission` and its
+  default mode have no flag, only settings, which `--settings` sets for one
+  run. A run that has to ask ends there without a reply, because nobody can
+  answer it, so the settings leave as little to ask about as they can. What
+  still asks is a command the reviewer wants to run outside the sandbox.
+  `toolPermission` `proceed-in-sandbox` with
+  `enableTerminalSandbox` runs every command in the sandbox unasked, where
+  `.git` is read-only and there is no network. A `write_file(*)` deny rule
+  refuses every edit and makes the checkout read-only in the sandbox as well.
+  A denied call comes back to the reviewer as an error, and it carries on. The
+  standards folder is outside the checkout, so a `read_file` rule lets the
+  reviewer and the sandbox read it. `agentMode` is set to the default mode,
+  because a headless run otherwise starts in `auto`, which lets commands it
+  judges safe leave the sandbox.
+  (https://antigravity.google/docs/permissions,
+  https://antigravity.google/docs/sandbox,
+  https://antigravity.google/docs/cli/headless)
+- **Fixing run, Antigravity.** Antigravity has no permission rules for one
+  repository, only for the machine, so the person's trust of the repository is
+  what decides, as it is for Codex: jarvis starts this run only where the
+  repository is trusted and keeps the read-only one everywhere else. It drops
+  the `write_file(*)` rule and sets `agentMode` to `accept-edits`. The sandbox
+  keeps `.git` read-only, so `git add`, `git commit` and `git restore` are
+  allowed by rule, which is what lets a command leave the sandbox. A signing
+  agent is then reached like from any shell.
+- **An Antigravity review's reply.** Without `--print`, `agy` reads the prompt
+  on stdin. It keeps every run in the person's list of conversations, half a
+  megabyte each, and has no flag against that. So the run prints
+  `--output-format json`, whose `response` is the reply and whose
+  `conversation_id` names what `agy conversations clean` then removes.
+  `Agent::conclude_review` does both, and the kept `reply.md` holds the
+  reply alone.
 - **Signing a fix.** A sandboxed reviewer can reach a running gpg-agent but
   cannot start one, so jarvis starts it before a fixing run when the
   repository signs commits with GPG. A locked key is then unlocked through the
@@ -311,10 +366,13 @@ agent session.
   sits beside it under that agent's name, as `claude_transcript.rs` does, and
   what the agents share has no agent in its name. Every hook reads the same
   `HookInput` and answers with the same `Reply`, and only those two files
-  know the JSON an agent hands a hook and reads back from it. It is written
-  once because Codex names the fields jarvis reads and writes as Claude Code
-  does
+  know the JSON an agent hands a hook and reads back from it. Codex names the
+  fields jarvis reads and writes as Claude Code does
   (https://code.claude.com/docs/en/hooks, https://learn.chatgpt.com/docs/hooks).
+  Antigravity has names of its own, and its hooks file another layout
+  (https://antigravity.google/docs/hooks). So an agent names the `Convention`
+  it follows, and those two files and the one that edits a hooks file each
+  spell out both.
   A hook asks for its input, because reading it waits until the agent closes
   the pipe, and delivering the core must not wait on anything.
   Registration, `status`, the Codex approval and the `hook` command all work
@@ -334,9 +392,18 @@ agent session.
 - **Hook files.** jarvis hooks are matched loosely, not on the exact command,
   so hooks written by a binary at an older path are still replaced. A hook file
   that is not a JSON object is an error: jarvis never overwrites configuration
-  it could not read.
+  it could not read. Every top-level key of Antigravity's file is a hook the
+  person named. jarvis keeps its own under `jarvis`, and looks under every
+  name for the ones to replace. `"enabled": false` beside a name switches
+  that hook off. The key is the person's, so `install` and `uninstall` leave
+  it as it is, and `install` and `status` say when it has the jarvis hooks
+  switched off.
 - **Skills.** Only skill folders carrying a `.jarvis` file are replaced or
   removed, which keeps a person's own skill with the same name safe.
+  Antigravity's go to `~/.gemini/config/skills`, the one folder its CLI, app
+  and IDE all read. Its CLI reads Codex's `~/.agents/skills` too, and takes
+  the copy under `~/.gemini` where both hold a skill
+  (https://antigravity.google/docs/skills).
 - **Install order.** The standards are put together in `~/.jarvis/standards.next`
   and loaded there before they take the place of the installed ones, so a
   broken source or custom folder never replaces a working install.
@@ -387,18 +454,21 @@ removes.
 
 | Key | Holds |
 | --- | --- |
-| `review.agent` | The agent that reviews every push: `claude` (the default) or `codex`. |
+| `review.agent` | The agent that reviews every push: `claude` (the default), `codex` or `antigravity`. |
 | `review.model` | The model it reviews on. Without one, the agent's own default. |
 | `review.fix` | Whether the reviewer fixes what it finds and commits it, in repositories that [let it](#letting-the-reviewer-fix). `false` by default. |
 
 `jarvis settings` offers the models each agent shows in its own `/model`
-picker. Both lists are read the same way, from the catalog the agent keeps on
-disk for the signed-in account, so neither goes stale:
+picker. Each list comes from the agent, for the signed-in account, so none
+goes stale. Claude Code and Codex keep a catalog on disk. Antigravity keeps
+none, so jarvis runs `agy models`, which fetches the list, and gives it ten
+seconds:
 
 | Agent | Catalog | Offered |
 | --- | --- | --- |
 | Claude Code | newest `~/.claude/cache/model-catalog/*-cc.json` | models in the `main` section |
 | Codex | `~/.codex/models_cache.json` | models with `visibility` `list`, by `priority` |
+| Antigravity | what `agy models` prints | every model, by the name `--model` takes |
 
 Without a readable catalog the list is empty and a name can still be typed.
 Switching the reviewer drops the model, because a model name belongs to one
@@ -432,7 +502,9 @@ Claude Code needs the repository trusted and these rules in its
 reviewer starts in, which also bounds `sed -i`. Git starts a hook in the top
 folder of the checkout, so that is the repository's edge.
 
-Codex only needs the repository trusted.
+Codex and Antigravity only need the repository trusted. For Antigravity that
+trust is all a repository can say, so a fixing review there gets the rules to
+edit and commit from jarvis, for that run only.
 
 `jarvis repo init` sets all of this up for the repository it is run in, and
 `jarvis repo audit` shows what is missing. Claude Code reads the rules from the
@@ -491,7 +563,7 @@ or `VERDICT: FAIL`. jarvis reads only that line.
 | `src/cli.rs` | Command-line definition. |
 | `src/commands/` | One file per command: `install`, `uninstall`, `update`, `clone`, `status`, `settings`, `hook`, `pre_push`. `repo/` holds `init` and `audit`. |
 | `src/agents/` | One file per agent, one per agent's model catalog and one per agent's settings for a repository, plus skill copying and status checks. |
-| `src/agents/hooks/` | What a hook is, the input and reply every hook shares, and editing an agent's hooks file. One folder per hook: `core_delivery/` and `launch_gate/`, each with a file per agent that runs it. `launch_gate/` also reads the tiers from the skill and each agent's session log. |
+| `src/agents/hooks/` | What a hook is, the convention an agent's hooks follow, the input and reply every hook shares, and editing an agent's hooks file. One folder per hook: `core_delivery/` and `launch_gate/`, each with a file per agent that runs it. `launch_gate/` also reads the tiers from the skill and the session logs of Claude Code and Codex. |
 | `src/check/` | The check type, its table and JSON output, the report `status` and `repo audit` print, and a check paired with its remedy. |
 | `src/ui/` | The colour palette and styled messages every command prints through. `prompt/` holds the keyboard-driven picker, checklist and text input. |
 | `src/review/` | Running the reviewer, keeping its transcript, reading its verdict, deciding whether it may fix, counting its fix commits and remembering refused pushes. |
@@ -504,8 +576,9 @@ or `VERDICT: FAIL`. jarvis reads only that line.
 | `tests/e2e.rs` | Whole-command tests in a throwaway home with a fake reviewer. |
 
 To support another agent, add a file in `src/agents/` that implements `Agent`
-and list it in `all()`. Then give it a file in the folder of each hook it
-runs and list that in the hook's `mod.rs`. Skills, status checks, the review
+and list it in `all()`. Where its hooks follow neither `Convention`, add
+one. Then give it a file in the folder of each hook it runs and list that in
+the hook's `mod.rs`. Skills, status checks, the review
 and the `repo` commands need no changes.
 
 To add a hook, add a folder in `src/agents/hooks/` with a `mod.rs` holding its
@@ -520,9 +593,9 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 ## Not built yet
 
 - The reviewer cannot fix a commit message: it only adds commits.
-- A kept review of Claude Code holds its reply and errors only. Claude Code
-  prints nothing else in a `--print` run, so the commands it ran and the ones
-  denied are not kept.
+- A kept review of Claude Code or Antigravity holds its reply and errors
+  only. Neither prints anything else in a headless run, so the commands it ran
+  and the ones denied are not kept.
 - A kept review is not scrubbed. A push to a URL that carries a token leaves
   the token in `errors.log` wherever the reviewer printed the remote.
 - `repo audit` compares rules by their spelling, so it asks for the ones
@@ -542,7 +615,32 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - The Codex launch gate has not run inside Codex. Its matcher and the fields
   of its input come from Codex's source, and the rollout lines it reads from
   session logs of Codex 0.170.
-- Codex's question tool cannot take a tier pick. The owner types it.
+- The question tools of Codex and Antigravity cannot take a tier pick. The
+  owner types it.
+- Antigravity records the prompt of a headless `agy` run like a message the
+  owner typed, so the gate holds back that run's agents as well, unless the
+  prompt picks a tier.
+- A swarm the owner starts in Antigravity with `/swarm` adds its workers
+  without a pick. One `swarm` tool adds them and keeps the swarm going, and a
+  matcher only sees the tool's name.
+- jarvis has only run inside Antigravity's CLI, `agy` 1.5.20. Its app and IDE
+  read the same hooks file and skills folder.
+- Antigravity has no flag that keeps a person's own rules, skills and hooks out
+  of a run, so they reach its reviewer, which also gets the core a second time
+  from the session hook.
+- A command the person's own Antigravity rules allow may leave the sandbox in
+  a review as well.
+- An Antigravity reviewer that has to ask ends its run without a reply, and
+  the push goes out unreviewed. It asks for a command it wants to run outside
+  the sandbox, for every command where the terminal sandbox is not available,
+  and in a fixing run for a `git commit` whose message holds backticks or
+  `$(`, which Antigravity's rules only allow on an exact match. A fixing run
+  that ends this way leaves its edits uncommitted in the working tree.
+- An Antigravity review cut off at the time limit stays in the person's list
+  of conversations.
+- jarvis looks for the checkout's own folder in Antigravity's
+  `trustedWorkspaces`. Whether Antigravity lets a parent folder or a
+  worktree's main checkout count is not known.
 - A message that rules a tier out by name, such as "not the expensive tier",
   still picks it.
 - Codex's hooks only work once they are approved with `/hooks`. Until then

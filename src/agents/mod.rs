@@ -1,3 +1,6 @@
+mod antigravity;
+mod antigravity_models;
+mod antigravity_repo;
 pub mod checks;
 mod claude;
 mod claude_models;
@@ -15,6 +18,7 @@ use crate::check::requirement::Requirement;
 use crate::git::repo::Repo;
 use crate::paths::Env;
 use anyhow::{Context, Result};
+use hooks::Convention;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -41,20 +45,28 @@ pub trait Agent: Sync {
     fn display_name(&self) -> &'static str;
     fn executable_name(&self) -> &'static str;
     fn hooks_file(&self, env: &Env) -> PathBuf;
+    fn hook_convention(&self) -> Convention;
     fn skills_dir(&self, env: &Env) -> PathBuf;
 
-    /// A headless run that cannot change files, reads the prompt on stdin and prints
-    /// only its reply. It must be able to read `standards_dir`.
+    /// A headless run that cannot change files and reads the prompt on stdin. It must be
+    /// able to read `standards_dir`.
     fn review_command(&self, run: &ReviewRun) -> Command;
 
     /// The same run without its read-only limits, so the person's and the repository's
-    /// own agent settings decide whether it may edit files and commit them.
+    /// own agent settings decide whether it may edit files and commit them. An agent with no
+    /// settings for one repository carries the rules itself, where the person trusted it.
     fn fixing_review_command(&self, run: &ReviewRun) -> Command;
 
     /// Whether a fixing run could change anything in `repo`. False only where the agent
     /// rules that out before the run starts.
     fn fixing_run_may_write(&self, _env: &Env, _repo: &Repo) -> bool {
         true
+    }
+
+    /// The reply in what a finished review run printed, for an agent that prints more than its
+    /// reply. An agent that keeps a headless run among the person's own drops it here.
+    fn conclude_review(&self, printed: String) -> String {
+        printed
     }
 
     /// What this agent's own settings must hold before a fixing reviewer may edit and
@@ -70,7 +82,7 @@ pub trait Agent: Sync {
 }
 
 pub fn all() -> Vec<&'static dyn Agent> {
-    vec![&claude::Claude, &codex::Codex]
+    vec![&claude::Claude, &codex::Codex, &antigravity::Antigravity]
 }
 
 pub fn by_id(id: &str) -> Option<&'static dyn Agent> {

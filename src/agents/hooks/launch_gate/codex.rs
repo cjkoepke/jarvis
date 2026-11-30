@@ -1,6 +1,8 @@
+use super::session::Pick;
+use super::tiers::Tier;
 use super::{codex_rollout, Asking};
 use crate::agents::codex::Codex;
-use crate::agents::hooks::{Provider, Reply, Trigger};
+use crate::agents::hooks::{HookInput, Provider, Reply, Trigger};
 use crate::standards::Standards;
 use anyhow::Result;
 
@@ -23,7 +25,11 @@ fn hold(standards: &Standards) -> Result<Reply> {
         standards,
         &Asking {
             instruction: super::ask_for_a_typed_tier,
-            owners_pick: codex_rollout::owners_pick,
+            owners_pick,
         },
     )
+}
+
+fn owners_pick(input: &HookInput, tiers: &[Tier]) -> Result<Pick> {
+    codex_rollout::owners_pick(super::session_log(input)?, tiers)
 }

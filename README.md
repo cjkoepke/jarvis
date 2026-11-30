@@ -3,8 +3,9 @@
 **Models change. Your standards should not.**
 
 jarvis is an open source, opinionated harness for AI coding agents: one set of
-working standards in every Claude Code and Codex session, and a review of your
-commits against those standards when you push, whichever model wrote the code.
+working standards in every Claude Code, Codex and Antigravity session, and a
+review of your commits against those standards when you push, whichever model
+wrote the code.
 
 ## The problem
 
@@ -27,23 +28,25 @@ outside the model and checks the work against them:
 - **Plain files.** Your standards are Markdown in one folder, outside any one
   tool's config.
 - **The same start for every session.** When a session or a sub-agent starts, a
-  hook hands Claude Code and Codex the same core: the short part that is always
-  in context. Both get the same skills for the rest, whichever model they run.
+  hook hands Claude Code, Codex and Antigravity the same core: the short part
+  that is always in context. All three get the same skills for the rest,
+  whichever model they run.
 - **A tier before agents.** A hook holds back starting subagents and
-  workflows in Claude Code, and spawning agents in Codex, until you pick one
-  of the tiers your orchestration skill offers. Your pick lasts until your
-  next message.
+  workflows in Claude Code and Antigravity, and spawning agents in Codex,
+  until you pick one of the tiers your orchestration skill offers. Your pick
+  lasts until your next message.
 - **A review at `git push`.** An agent reads your outgoing commits against the
   same standards, and a violation refuses the push, whatever wrote them: Claude
-  Code, Codex, another tool or you.
-- **A reviewer you choose.** Claude Code by default, or Codex, on any model name
-  the agent accepts, so one can review what the other wrote. jarvis holds no
-  API key: a review is a run of the agent CLI you are already signed in to.
+  Code, Codex, Antigravity, another tool or you.
+- **A reviewer you choose.** Claude Code by default, or Codex or Antigravity,
+  on any model name the agent accepts, so one can review what another wrote.
+  jarvis holds no API key: a review is a run of the agent CLI you are already
+  signed in to.
 
 That is the whole harness: jarvis does not launch, wrap or sandbox your
-sessions. Two agents are supported today, **Claude Code** and **Codex**, as
-equals, on whatever models those two run. A third takes Rust code, not
-configuration.
+sessions. Three agents are supported today, **Claude Code**, **Codex** and
+**Antigravity**, as equals, on whatever models they run. A fourth takes Rust
+code, not configuration.
 
 ## The opinions
 
@@ -95,7 +98,8 @@ You need:
 
 - **Git 2.54 or newer.** Older Git ignores the hook, so pushes go out
   unreviewed. `install` does not check for it; `jarvis status` does.
-- **Claude Code (`claude`) or Codex (`codex`)** on your `PATH`, signed in.
+- **Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`)** on your
+  `PATH`, signed in.
 - **A Rust toolchain on a Unix-like system.** jarvis is at version 0.0.1 with
   no release build yet, so you build it from source.
 
@@ -113,21 +117,22 @@ jarvis status    # what is in place, and how to fix what is not
 ```
 
 Then work as before: your next session starts with the core, and your next push
-is reviewed. If you use Codex, do two things first:
+is reviewed. Two things come first where they apply:
 
-- **Approve the hooks** once inside Codex with `/hooks`. Until then its sessions
+- **In Codex, approve the hooks** once with `/hooks`. Until then its sessions
   start without the standards.
-- **Without Claude Code, make Codex the reviewer** in `jarvis settings`. Claude
-  Code is the default, and without it pushes go out unreviewed.
+- **Without Claude Code, make Codex or Antigravity the reviewer** in
+  `jarvis settings`. Claude Code is the default, and without it pushes go out
+  unreviewed.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `jarvis install` | Copy the standards, register the agent hooks and the git pre-push review, and install ast-grep if it is missing. Run it again after your standards change: a bare run reuses the standards folder and agents of the last install, and the first uses the packaged standards and both agents. |
+| `jarvis install` | Copy the standards, register the agent hooks and the git pre-push review, and install ast-grep if it is missing. Run it again after your standards change: a bare run reuses the standards folder and agents of the last install, and the first uses the packaged standards and every agent. |
 | `jarvis install --standards <folder>` | Use a folder holding `core/` and `skills/` in place of the packaged standards. |
 | `jarvis install --packaged` | Go back to the standards packaged with jarvis after an install from a folder. Cannot be combined with `--standards`. |
-| `jarvis install --agents <list>` | Set up only the agents you list, comma-separated: `claude`, `codex`. One you leave out loses its jarvis hooks and skills. |
+| `jarvis install --agents <list>` | Set up only the agents you list, comma-separated: `claude`, `codex`, `antigravity`. One you leave out loses its jarvis hooks and skills. |
 | `jarvis status` | Show whether the standards, agent hooks, skills, git review and ast-grep are in place. It changes nothing, each failed row says how to fix it, and it exits non-zero when a check fails. `--format json` prints the same for an agent. |
 | `jarvis clone [PIECES]...` | Copy core files or skills from the standards in effect into `~/.jarvis/custom`, to change them there. Name them, such as `skills/review` or `core/core.md`, or tick them from a list. |
 | `jarvis settings` | Choose defaults such as the pre-push reviewer with the arrow keys: the reviewer, its model, and whether it fixes what it finds. |
@@ -141,7 +146,7 @@ is reviewed. If you use Codex, do two things first:
 
 ```toml
 [review]
-agent = "codex"     # or "claude", the default
+agent = "codex"     # or "antigravity", or "claude", the default
 # model = "<name>"  # optional: a model name that agent accepts
 fix = false         # true asks the reviewer to commit its fixes
 ```

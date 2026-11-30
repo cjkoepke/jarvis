@@ -1,3 +1,4 @@
+use super::hooks::Convention;
 use super::{claude_models, claude_repo, Agent, ReviewModel, ReviewRun};
 use crate::check::requirement::Requirement;
 use crate::git::repo::Repo;
@@ -44,6 +45,10 @@ impl Agent for Claude {
 
     fn hooks_file(&self, env: &Env) -> PathBuf {
         env.home.join(".claude/settings.json")
+    }
+
+    fn hook_convention(&self) -> Convention {
+        Convention::ClaudeCode
     }
 
     fn skills_dir(&self, env: &Env) -> PathBuf {

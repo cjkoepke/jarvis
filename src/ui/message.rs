@@ -1,7 +1,7 @@
 use super::Tone;
 use anstream::{eprintln, println};
 
-const SUBJECT_WIDTH: usize = 10;
+const SUBJECT_WIDTH: usize = 11;
 
 pub fn done(subject: &str, detail: &str) {
     let subject = Tone::Strong.paint(&format!("{subject:<SUBJECT_WIDTH$}"));
