@@ -4,17 +4,15 @@ use crate::agents::{self, Agent, ReviewRun};
 use crate::files::find_on_path;
 use crate::git::{outgoing::Outgoing, repo::Repo};
 use crate::paths::Env;
+use crate::process;
 use crate::settings::ReviewSettings;
 use crate::standards::{Skill, Standards};
 use anyhow::{bail, Context, Result};
 use std::fmt;
 use std::fs::{self, File};
-use std::process::{Child, ExitStatus};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const TIME_LIMIT: Duration = Duration::from_secs(600);
-const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
 const REVIEW_SKILL: &str = "review";
 const STANDARDS_VARIABLE: &str = "JARVIS_STANDARDS";
@@ -108,28 +106,14 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
         .stdin(File::open(transcript.prompt_file())?)
         .stdout(File::create(transcript.reply_file())?)
         .stderr(File::create(transcript.errors_file())?);
-    let mut process = command.spawn().with_context(|| format!("starting {}", agent.display_name()))?;
+    let mut child = command.spawn().with_context(|| format!("starting {}", agent.display_name()))?;
 
-    let status = wait_within_time_limit(&mut process)?;
+    let status = process::wait_within(&mut child, TIME_LIMIT)?
+        .with_context(|| format!("the reviewer took longer than {} minutes", TIME_LIMIT.as_secs() / 60))?;
     if !status.success() {
         let errors = fs::read_to_string(transcript.errors_file()).unwrap_or_default();
         let last_error = errors.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default();
         bail!("{} stopped with {status}: {last_error}", agent.display_name());
     }
     Ok(fs::read_to_string(transcript.reply_file())?)
-}
-
-fn wait_within_time_limit(reviewer: &mut Child) -> Result<ExitStatus> {
-    let deadline = Instant::now() + TIME_LIMIT;
-    loop {
-        if let Some(status) = reviewer.try_wait()? {
-            return Ok(status);
-        }
-        if Instant::now() >= deadline {
-            reviewer.kill().ok();
-            reviewer.wait().ok();
-            bail!("the reviewer took longer than {} minutes", TIME_LIMIT.as_secs() / 60);
-        }
-        thread::sleep(POLL_INTERVAL);
-    }
 }

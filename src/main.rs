@@ -7,6 +7,7 @@ mod files;
 mod git;
 mod origin;
 mod paths;
+mod process;
 mod record;
 mod review;
 mod settings;
