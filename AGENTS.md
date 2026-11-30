@@ -295,7 +295,8 @@ agent session.
   in `~/.gemini/antigravity-cli/settings.json`
   (https://antigravity.google/docs/settings). A listed folder is compared
   with its symlinks followed, because Antigravity lists a folder the way the
-  person reached it.
+  person reached it. Only an absolute path counts: a relative one such as `.`
+  would name whichever checkout a review runs in.
 - **Review run, Antigravity.** Its permission rules, `toolPermission` and its
   default mode have no flag, only settings, which `--settings` sets for one
   run. A run that has to ask ends there without a reply, because nobody can
@@ -327,7 +328,9 @@ agent session.
   `--output-format json`, whose `response` is the reply and whose
   `conversation_id` names what `agy conversations clean` then removes.
   `Agent::conclude_review` does both, and the kept `reply.md` holds the
-  reply alone.
+  reply alone. Output that is not that JSON is a review that could not run,
+  so a verdict is only ever read from a decoded `response`. Both `agy` runs
+  get the install's home as `HOME`, which is where jarvis reads the trust.
 - **Signing a fix.** A sandboxed reviewer can reach a running gpg-agent but
   cannot start one, so jarvis starts it before a fixing run when the
   repository signs commits with GPG. A locked key is then unlocked through the
@@ -390,8 +393,11 @@ agent session.
   https://github.com/openai/codex/blob/main/codex-rs/hooks/src/engine/discovery.rs).
   This is a choice for now. A second hook on an event already taken needs its
   own name on its own line, which leaves the approved lines as they are.
-- **Hook files.** jarvis hooks are matched loosely, not on the exact command,
-  so hooks written by a binary at an older path are still replaced. A hook file
+- **Hook files.** A jarvis hook is a command spelled the way `install` writes
+  it for this home, `'<binary>' --home '<home>' hook <agent> <event>`, whose
+  binary is the running one or is named `jarvis`. So hooks written by a binary
+  at an older path are still replaced, and a command of the person's that only
+  mentions jarvis is left alone. A hook file
   that is not a JSON object is an error: jarvis never overwrites configuration
   it could not read. Every top-level key of Antigravity's file is a hook the
   person named. jarvis keeps its own under `jarvis`, and looks under every
