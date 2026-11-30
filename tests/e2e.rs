@@ -1,8 +1,9 @@
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use tempfile::TempDir;
 
 const STANDARDS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/standards");
@@ -27,6 +28,36 @@ if [ -f "$dir/fix" ] && [ "$JARVIS_REVIEW_FIX" = true ]; then
 fi
 cat "$dir/reply"
 "#;
+
+/// One tier's name opens another's, as `Economy` and `Economy (Swarm)` do in the packaged standards.
+const TIERS: [&str; 3] = ["Thrifty: one agent.", "Lavish: ten agents.", "Lavish (Swarm): a hundred agents."];
+
+struct LaunchGate<'a> {
+    sandbox: &'a Sandbox,
+    matcher: String,
+    command: String,
+    session_log: PathBuf,
+}
+
+impl LaunchGate<'_> {
+    /// Why the gate refuses to start an agent now, or nothing when it lets the call through.
+    fn refusal(&self, agent_id: Option<&str>) -> Option<String> {
+        let input = json!({ "hook_event_name": "PreToolUse", "transcript_path": self.session_log, "agent_id": agent_id });
+        let reply = self.sandbox.run_hook(&self.command, &input);
+        assert!(reply.status.success());
+        if reply.stdout.is_empty() {
+            return None;
+        }
+        let reply: Value = serde_json::from_slice(&reply.stdout).unwrap();
+        assert_eq!(reply["hookSpecificOutput"]["permissionDecision"], "deny");
+        Some(
+            reply["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        )
+    }
+}
 
 struct Sandbox {
     _dir: TempDir,
@@ -127,6 +158,44 @@ impl Sandbox {
         assert!(self.jarvis(&["install", "--standards", STANDARDS]).status.success());
     }
 
+    /// Installs standards whose orchestration skill offers `TIERS`.
+    fn install_tiers(&self) {
+        let standards = self.home.join("standards");
+        fs::create_dir_all(standards.join("core")).unwrap();
+        fs::create_dir_all(standards.join("skills/orchestration")).unwrap();
+        fs::write(standards.join("core/core.md"), "Be brief.\n").unwrap();
+        let tiers: String = TIERS.iter().map(|tier| format!("  - {tier}\n")).collect();
+        fs::write(
+            standards.join("skills/orchestration/SKILL.md"),
+            format!("- Offer these options:\n{tiers}- Use agents only for:\n  - Research: reading many pages.\n"),
+        )
+        .unwrap();
+        assert!(self
+            .jarvis(&["install", "--standards", standards.to_str().unwrap()])
+            .status
+            .success());
+    }
+
+    /// The launch gate registered in an agent's hooks file, with a session log of its own.
+    fn launch_gate(&self, hooks_file: &str) -> LaunchGate<'_> {
+        let registered = &read_json(&self.home.join(hooks_file))["hooks"]["PreToolUse"][0];
+        LaunchGate {
+            sandbox: self,
+            matcher: registered["matcher"].as_str().unwrap().to_string(),
+            command: registered["hooks"][0]["command"].as_str().unwrap().to_string(),
+            session_log: self.home.join(hooks_file.replace('/', "-")).with_extension("jsonl"),
+        }
+    }
+
+    /// Runs a hook command the way the agent does, with `input` on stdin.
+    fn run_hook(&self, command: &str, input: &Value) -> Output {
+        let mut hook = Command::new("/bin/sh");
+        hook.arg("-c").arg(command).stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut running = self.with_only_the_fake_programs(&mut hook).spawn().unwrap();
+        running.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
+        running.wait_with_output().unwrap()
+    }
+
     fn git(&self, cwd: &Path, args: &[&str]) -> Output {
         let mut git = Command::new("git");
         git.current_dir(cwd).args(args);
@@ -192,6 +261,43 @@ fn read_json(path: &Path) -> Value {
     serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
+fn append_line(file: &Path, entry: Value) {
+    let mut file = fs::OpenOptions::new().create(true).append(true).open(file).unwrap();
+    writeln!(file, "{entry}").unwrap();
+}
+
+fn typed_prompt(text: &str) -> Value {
+    json!({ "type": "user", "origin": { "kind": "human" }, "message": { "role": "user", "content": text } })
+}
+
+/// A message typed while Claude Code is working, which it keeps as an attachment.
+fn sent_while_working(text: &str) -> Value {
+    json!({
+        "type": "attachment",
+        "attachment": { "type": "queued_command", "commandMode": "prompt", "origin": { "kind": "human" }, "prompt": text }
+    })
+}
+
+fn codex_session_started_from(source: Value) -> Value {
+    json!({ "type": "session_meta", "payload": { "source": source } })
+}
+
+fn codex_message(text: &str) -> Value {
+    json!({
+        "type": "event_msg",
+        "payload": { "type": "item_completed", "item": { "type": "UserMessage", "content": [{ "type": "text", "text": text }] } }
+    })
+}
+
+fn answered_question(question: &str, labels: &[&str], answer: &str) -> Value {
+    let options: Vec<Value> = labels.iter().map(|label| json!({ "label": label })).collect();
+    json!({
+        "type": "user",
+        "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "t1", "content": "answered" }] },
+        "toolUseResult": { "questions": [{ "question": question, "options": options }], "answers": { (question): answer } }
+    })
+}
+
 #[test]
 fn registered_hooks_deliver_the_core_to_sessions_and_subagents() {
     let sandbox = Sandbox::new();
@@ -217,13 +323,106 @@ fn registered_hooks_deliver_the_core_to_sessions_and_subagents() {
 }
 
 #[test]
+fn starting_agents_waits_until_the_owner_picks_a_tier_the_standards_offer() {
+    let sandbox = Sandbox::new();
+    sandbox.install_tiers();
+    let gate = sandbox.launch_gate(".claude/settings.json");
+    let gated_tools: Vec<&str> = gate.matcher.split('|').collect();
+    assert!(gated_tools.contains(&"Agent") && gated_tools.contains(&"Workflow"));
+    let transcript = &gate.session_log;
+
+    append_line(transcript, typed_prompt("research this with a few agents"));
+    let reason = gate.refusal(None).unwrap();
+    assert!(TIERS.iter().all(|tier| reason.contains(tier)));
+    assert_eq!(gate.refusal(Some("subagent")), None);
+
+    append_line(transcript, answered_question("Which hotel?", &["Thrifty", "Downtown"], "Thrifty"));
+    assert!(gate.refusal(None).is_some());
+    let labels = ["Thrifty (Recommended)", "Lavish", "Lavish (Swarm)"];
+    let mut notification = answered_question("Which tier?", &labels, labels[0]);
+    notification["origin"] = json!({ "kind": "task-notification" });
+    append_line(transcript, notification);
+    assert!(gate.refusal(None).is_some());
+    append_line(transcript, answered_question("Which tier?", &labels, "Please skip Lavish"));
+    assert!(gate.refusal(None).is_some());
+    append_line(transcript, answered_question("Which tier?", &labels, "Lavish (Swarm)"));
+    assert_eq!(gate.refusal(None), None);
+    append_line(transcript, answered_question("Which hotel?", &["Uptown", "Downtown"], "Uptown"));
+    append_line(
+        transcript,
+        json!({
+            "type": "user", "origin": { "kind": "task-notification" }, "turnOrigin": "human",
+            "message": { "role": "user", "content": "done" }
+        }),
+    );
+    append_line(
+        transcript,
+        json!({ "type": "user", "isMeta": true, "turnOrigin": "human", "message": { "role": "user", "content": "skill text" } }),
+    );
+    assert_eq!(gate.refusal(None), None);
+
+    append_line(transcript, typed_prompt("now something else"));
+    assert!(gate.refusal(None).is_some());
+    append_line(transcript, typed_prompt("lavish\ngo"));
+    assert_eq!(gate.refusal(None), None);
+
+    append_line(transcript, sent_while_working("stop, no more agents"));
+    assert!(gate.refusal(None).is_some());
+    append_line(transcript, sent_while_working("Thrifty"));
+    assert_eq!(gate.refusal(None), None);
+}
+
+#[test]
+fn codex_holds_back_spawned_agents_until_the_owner_types_a_tier() {
+    let sandbox = Sandbox::new();
+    sandbox.install_tiers();
+    let gate = sandbox.launch_gate(".codex/hooks.json");
+    assert!(gate.matcher.contains("spawn_agent"));
+    let rollout = &gate.session_log;
+
+    append_line(rollout, codex_session_started_from(json!("cli")));
+    append_line(rollout, codex_message("research this with a few agents"));
+    let reason = gate.refusal(None).unwrap();
+    assert!(TIERS.iter().all(|tier| reason.contains(tier)));
+    assert_eq!(gate.refusal(Some("subagent")), None);
+
+    append_line(rollout, codex_message("Lavish (Swarm)"));
+    assert_eq!(gate.refusal(None), None);
+    let reply_to_a_question =
+        r#"<send_user_message_question_reply>[{"answer":"Uptown","question":"Which hotel?"}]</send_user_message_question_reply>"#;
+    append_line(rollout, codex_message(reply_to_a_question));
+    assert_eq!(gate.refusal(None), None);
+    append_line(rollout, codex_message("now something else"));
+    assert!(gate.refusal(None).is_some());
+}
+
+#[test]
+fn a_session_nobody_can_be_asked_in_starts_agents_without_a_pick() {
+    let sandbox = Sandbox::new();
+    sandbox.install_tiers();
+
+    let claude = sandbox.launch_gate(".claude/settings.json");
+    assert_eq!(claude.refusal(None), None, "a transcript that cannot be read");
+    append_line(
+        &claude.session_log,
+        json!({ "type": "user", "message": { "role": "user", "content": "run by a script" } }),
+    );
+    assert_eq!(claude.refusal(None), None);
+
+    let codex = sandbox.launch_gate(".codex/hooks.json");
+    append_line(&codex.session_log, codex_session_started_from(json!("exec")));
+    append_line(&codex.session_log, codex_message("run by a script"));
+    assert_eq!(codex.refusal(None), None);
+}
+
+#[test]
 fn install_and_uninstall_leave_existing_configuration_alone() {
     let sandbox = Sandbox::new();
     let settings = sandbox.home.join(".claude/settings.json");
     let own_skill = sandbox.home.join(".claude/skills/commenting/SKILL.md");
     let gitconfig = sandbox.home.join(".gitconfig");
     let brew_runs = sandbox.fake_brew();
-    let settings_before = r#"{"model":"opus","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}"#;
+    let settings_before = r#"{"model":"opus","hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo mine"}]}],"PreToolUse":[{"matcher":"Agent","hooks":[{"type":"command","command":"echo mine"}]}]}}"#;
     fs::create_dir_all(own_skill.parent().unwrap()).unwrap();
     fs::write(&own_skill, "mine\n").unwrap();
     fs::write(&settings, settings_before).unwrap();
@@ -235,6 +434,8 @@ fn install_and_uninstall_leave_existing_configuration_alone() {
     assert_eq!(installed["hooks"]["SessionStart"].as_array().unwrap().len(), 2);
     assert_eq!(installed["hooks"]["SessionStart"][0]["hooks"][0]["command"], "echo mine");
     assert_eq!(installed["hooks"]["SubagentStart"].as_array().unwrap().len(), 1);
+    assert_eq!(installed["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+    assert_eq!(installed["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "echo mine");
     assert_eq!(fs::read_to_string(&own_skill).unwrap(), "mine\n");
 
     assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());

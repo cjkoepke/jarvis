@@ -50,6 +50,7 @@ fn gather(env: &Env) -> Vec<Check> {
         (Some(record), Ok(standards)) => {
             checks.push(standards_check(env, record, standards));
             checks.push(custom_check(env));
+            checks.extend(agents::hooks::checks(standards));
             for agent in record.agent_ids.iter().filter_map(|id| agents::by_id(id)) {
                 checks.extend(agents::checks::run(agent, env, standards));
             }
