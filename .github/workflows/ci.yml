@@ -6,6 +6,16 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  RUST_TOOLCHAIN: "1.100"
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -16,9 +26,12 @@ jobs:
           sudo add-apt-repository -y ppa:git-core/ppa
           sudo apt-get update
           sudo apt-get install -y git
-          git --version
-      - name: Ensure rustfmt and clippy are installed
-        run: rustup component add rustfmt clippy
+          dpkg --compare-versions "$(git version | cut -d' ' -f3)" ge 2.54
+      - name: Install the pinned Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: Swatinem/rust-cache@v2
       - name: Check formatting
         run: cargo fmt --check
       - name: Run clippy

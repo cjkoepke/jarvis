@@ -10,8 +10,12 @@ it is built.
 ```sh
 cargo build
 cargo test
-cargo clippy --all-targets
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 ```
+
+CI runs the format check, clippy and the tests on a pinned Rust, so a new
+lint only arrives with a change to `.github/workflows/ci.yml`.
 
 Run it against a throwaway home, never the real one:
 
@@ -211,10 +215,6 @@ agent session.
   `<local ref> <local sha> <remote ref> <remote sha>`, where an all-zero sha
   means no commit. Results go to stderr, which git relays to whoever ran
   `git push`.
-- **One review per push.** A refusal is recorded in
-  `~/.jarvis/refused-pushes.json` keyed by a SHA-256 hash of the scrubbed
-  remote URL and ref, with the tip that ref had on the remote, so URL tokens
-  are never written to disk and the newest 100 entries bound the file. The next
 - **Outgoing commits.** jarvis lists them itself, with `git rev-list` from
   each pushed tip, leaving out what the named remote's refs hold and the
   commit git says the remote ref is at, when that commit is here. A ref that
@@ -545,13 +545,13 @@ Claude Code needs the repository trusted and these rules in its
 reviewer starts in. Git starts a hook in the top folder of the checkout, so
 that is the repository's edge.
 
-Codex and Antigravity only need the repository trusted. For Antigravity that
-trust is all a repository can say, so a fixing review there gets the rules to
-edit and commit from jarvis, for that run only.
-
 An earlier `repo init` also wrote `Bash(sed *)`, which no review needs. Where
 a repository still holds it, `repo audit` warns and offers to remove it,
 unticked: nothing tells that rule from one the person added themselves.
+
+Codex and Antigravity only need the repository trusted. For Antigravity that
+trust is all a repository can say, so a fixing review there gets the rules to
+edit and commit from jarvis, for that run only.
 
 `jarvis repo init` sets all of this up for the repository it is run in, and
 `jarvis repo audit` shows what is missing. Claude Code reads the rules from the
@@ -650,6 +650,9 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
   `repo init` writes even where a broader rule already allows the same. It
   does not look for what would still stop a fix: a Claude Code `deny` rule, or
   a Codex `sandbox_mode` set in a config file.
+- An edit rule in the person's own Claude Code settings that names a folder
+  holding the repository does not count as allowing a fix there. Only one
+  that reaches every file does.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are not followed. jarvis reads and
   writes each agent's files under the home folder only.
 - No Homebrew formula and no release build yet. Until there are, `update` only
@@ -658,9 +661,6 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
   changed since it was cloned.
 - A person's own standards can replace and add pieces, not remove a packaged
   one.
-- An edit rule in the person's own Claude Code settings that names a folder
-  holding the repository does not count as allowing a fix there. Only one
-  that reaches every file does.
 - A packaged skill is written without its files' permissions, so a script it
   ships is not executable. A skill from a folder keeps them.
 - The Codex launch gate has not run inside Codex. Its matcher and the fields
