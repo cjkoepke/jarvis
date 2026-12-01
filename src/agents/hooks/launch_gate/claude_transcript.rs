@@ -1,7 +1,8 @@
-use super::session::{self, Pick, Session};
+use super::session::{self, Pick};
 use super::tiers::Tier;
 use anyhow::Result;
 use serde_json::Value;
+use std::ops::ControlFlow;
 use std::path::Path;
 
 const OWNER: &str = "human";
@@ -11,27 +12,30 @@ const OWNER: &str = "human";
 /// `attachment` holding a `queued_command`, and a `user` entry whose `toolUseResult` holds the
 /// questions and answers of an `AskUserQuestion`.
 pub fn owners_pick(transcript: &Path, tiers: &[Tier]) -> Result<Pick> {
-    let mut session = Session::default();
-    session::each_line(transcript, |line| {
+    let decided = session::find_line_from_end(transcript, |line| {
         if !may_be_from_the_owner(line) {
-            return;
+            return ControlFlow::Continue(());
         }
         let Ok(entry) = serde_json::from_str::<Value>(line) else {
-            return;
+            return ControlFlow::Continue(());
         };
         if entry["isSidechain"] == true || entry["isMeta"] == true {
-            return;
+            return ControlFlow::Continue(());
         }
         if let Some(message) = typed_message(&entry) {
-            session.owner_wrote(&message, tiers);
-        } else if entry["type"] == "user"
+            let picked = tiers.iter().any(|tier| tier.is_picked_by(&message));
+            return ControlFlow::Break(if picked { Pick::Made } else { Pick::NotMade });
+        }
+        if entry["type"] == "user"
             && entry["origin"]["kind"].as_str().is_none_or(|kind| kind == OWNER)
             && entry["toolUseResult"].is_object()
+            && answers_pick_tier(&entry["toolUseResult"], tiers)
         {
-            session.owner_answered(answers_pick_tier(&entry["toolUseResult"], tiers));
+            return ControlFlow::Break(Pick::Made);
         }
+        ControlFlow::Continue(())
     })?;
-    Ok(session.pick())
+    Ok(decided.unwrap_or(Pick::NoOwner))
 }
 
 /// Transcripts reach hundreds of megabytes, so only lines that can hold a message or an answer are parsed.
