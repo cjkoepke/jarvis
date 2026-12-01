@@ -8,8 +8,12 @@ use toml::{Table, Value};
 const HOW_TO_APPROVE: &str = "open Codex, run /hooks and approve the jarvis hooks; Codex ignores them until then";
 const HOW_TO_ENABLE: &str = "open Codex, run /hooks and switch the jarvis hooks back on";
 
+/// A hooks file that cannot be read is the hooks check's to report, and approving fixes nothing
+/// there.
 pub fn approval(agent: &dyn Agent, env: &Env) -> Approval {
-    let hooks = file::registered(agent, env).unwrap_or_default();
+    let Ok(hooks) = file::registered(agent, env) else {
+        return Approval::NotRequired;
+    };
     let states = hook_states(env).unwrap_or_default();
     let hooks_file = agent.hooks_file(env);
     let state_of = |hook: &RegisteredHook| states.get(&state_key(&hooks_file, hook));
