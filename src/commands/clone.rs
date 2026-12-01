@@ -51,7 +51,13 @@ fn offered_among(named: &[String], offered: &[String], source: &Source) -> Resul
     if let Some(unknown) = named.iter().find(|piece| !offered.contains(piece)) {
         bail!("{source} have no `{unknown}`; they have {}", offered.join(", "));
     }
-    Ok(named.to_vec())
+    let mut unique = Vec::with_capacity(named.len());
+    for piece in named {
+        if !unique.contains(piece) {
+            unique.push(piece.clone());
+        }
+    }
+    Ok(unique)
 }
 
 fn ticked(offered: &[String], source: &Source, is_already_yours: impl Fn(&String) -> bool) -> Result<Vec<String>> {

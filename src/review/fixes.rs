@@ -33,8 +33,7 @@ impl Fixing {
         if !moves_with_head(pushed) {
             return Ok(Fixing::RefNotCheckedOut);
         }
-        let uncommitted_edits = git::run(&["status", "--porcelain", "--untracked-files=no"])?;
-        if !uncommitted_edits.is_empty() {
+        if has_uncommitted_edits()? {
             return Ok(Fixing::UncommittedEdits);
         }
         if !agent_may_write {
@@ -48,6 +47,10 @@ impl Fixing {
     }
 }
 
+pub fn has_uncommitted_edits() -> Result<bool> {
+    Ok(!git::run(&["status", "--porcelain", "--untracked-files=no"])?.is_empty())
+}
+
 fn moves_with_head(pushed: &PushedRef) -> bool {
     let checked_out_branch = git::run(&["symbolic-ref", "--quiet", HEAD]);
     pushed.local_ref == HEAD || checked_out_branch.is_ok_and(|branch| branch == pushed.local_ref)
@@ -56,7 +59,7 @@ fn moves_with_head(pushed: &PushedRef) -> bool {
 /// How many commits HEAD gained on top of the pushed one. Zero when it gained none
 /// or no longer contains the pushed commit.
 pub fn commits_on_top_of(outgoing: &Outgoing) -> Result<usize> {
-    let [pushed_tip] = &outgoing.commits[..] else {
+    let [pushed_tip] = &outgoing.pushed_tips[..] else {
         return Ok(0);
     };
     let counts = git::run(&["rev-list", "--left-right", "--count", &format!("{pushed_tip}...HEAD")])?;

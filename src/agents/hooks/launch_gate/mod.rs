@@ -33,6 +33,11 @@ const HOW_LONG_IT_HOLDS: &str = "Their pick lets agents start until their next m
 struct Asking {
     instruction: fn(&[Tier]) -> &'static str,
     owners_pick: fn(&HookInput, &[Tier]) -> Result<Pick>,
+    gates_call: fn(&HookInput) -> bool,
+}
+
+fn always(_input: &HookInput) -> bool {
+    true
 }
 
 /// Holds back a call from the main conversation until the owner has picked a tier since their
@@ -44,7 +49,7 @@ fn hold(standards: &Standards, asking: &Asking) -> Result<Reply> {
         return Ok(Reply::Nothing);
     }
     let input = HookInput::from_stdin()?;
-    if input.from_subagent {
+    if input.from_subagent || !(asking.gates_call)(&input) {
         return Ok(Reply::Nothing);
     }
     Ok(match (asking.owners_pick)(&input, &tiers)? {

@@ -15,15 +15,15 @@ pub fn offered(env: &Env) -> Vec<ReviewModel> {
 }
 
 fn listing(env: &Env) -> Option<String> {
-    let mut catalog = tempfile::tempfile_in(&env.home).ok()?;
-    let mut fetching = Command::new(EXECUTABLE)
+    let mut catalog = tempfile::tempfile().ok()?;
+    let mut command = Command::new(EXECUTABLE);
+    command
         .arg("models")
         .env("HOME", &env.home)
         .stdin(Stdio::null())
         .stdout(catalog.try_clone().ok()?)
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+        .stderr(Stdio::null());
+    let mut fetching = process::spawn(&mut command).ok()?;
     let status = process::wait_within(&mut fetching, TIME_LIMIT).ok()??;
     if !status.success() {
         return None;

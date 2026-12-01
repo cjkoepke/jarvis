@@ -1,5 +1,5 @@
 use super::screen::{Key, Screen};
-use super::{footer, heading, row_line, Answer, RowLine};
+use super::{row_line, Answer, ListFrame, RowLine};
 use crate::ui::Tone;
 use anyhow::Result;
 
@@ -27,9 +27,14 @@ pub struct Picker<'a> {
 
 impl Picker<'_> {
     pub fn ask(mut self, screen: &mut Screen) -> Result<Answer<usize>> {
-        let last = self.rows.len().saturating_sub(1);
+        if self.rows.is_empty() {
+            return Ok(Answer::Back);
+        }
+        let last = self.rows.len() - 1;
+        self.cursor = self.cursor.min(last);
         loop {
-            screen.draw(&self.lines())?;
+            let lines = self.lines(screen.height());
+            screen.draw(&lines)?;
             match screen.read_key()? {
                 Key::Up | Key::Char('k') => self.cursor = self.cursor.checked_sub(1).unwrap_or(last),
                 Key::Down | Key::Char('j') => self.cursor = if self.cursor == last { 0 } else { self.cursor + 1 },
@@ -41,25 +46,32 @@ impl Picker<'_> {
         }
     }
 
-    fn lines(&self) -> Vec<String> {
+    fn lines(&self, screen_height: Option<usize>) -> Vec<String> {
         let label_width = self.rows.iter().map(|row| row.label.chars().count()).max().unwrap_or(0);
-        let rows = self.rows.iter().enumerate().map(|(index, row)| {
-            let radio = match row.radio {
-                Radio::Absent => String::new(),
-                Radio::Filled => format!("{} ", Tone::Good.paint("●")),
-                Radio::Empty => format!("{} ", Tone::Muted.paint("○")),
-            };
-            row_line(RowLine {
-                under_cursor: index == self.cursor,
-                mark: &radio,
-                label: &format!("{:<label_width$}", row.label),
-                note: &row.note,
+        let rows: Vec<String> = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let radio = match row.radio {
+                    Radio::Absent => String::new(),
+                    Radio::Filled => format!("{} ", Tone::Good.paint("●")),
+                    Radio::Empty => format!("{} ", Tone::Muted.paint("○")),
+                };
+                row_line(RowLine {
+                    under_cursor: index == self.cursor,
+                    mark: &radio,
+                    label: &format!("{:<label_width$}", row.label),
+                    note: &row.note,
+                })
             })
-        });
+            .collect();
 
-        let mut lines = heading(self.title, self.subtitle);
-        lines.extend(rows);
-        lines.extend(footer(self.help));
-        lines
+        ListFrame {
+            title: self.title,
+            subtitle: self.subtitle,
+            help: self.help,
+        }
+        .lines(rows, self.cursor, screen_height)
     }
 }

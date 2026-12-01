@@ -26,6 +26,7 @@ fn hold(standards: &Standards) -> Result<Reply> {
         &Asking {
             instruction: super::ask_for_a_typed_tier,
             owners_pick,
+            gates_call: super::always,
         },
     )
 }

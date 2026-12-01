@@ -1,4 +1,5 @@
 use crate::agents;
+use crate::files;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -59,11 +60,8 @@ impl Settings {
     }
 
     pub fn save(&self, file: &Path) -> Result<()> {
-        if let Some(dir) = file.parent() {
-            fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-        }
         let text = toml::to_string(self).context("writing the settings as TOML")?;
-        fs::write(file, text).with_context(|| format!("writing {}", file.display()))
+        files::replace(file, &text)
     }
 }
 

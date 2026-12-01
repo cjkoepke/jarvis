@@ -44,7 +44,6 @@ impl Antigravity {
     /// settings, which `--settings` sets for one run. Without `--print` it reads the prompt on stdin.
     fn headless_command(&self, run: &ReviewRun, settings: &Value) -> Command {
         let mut command = Command::new(EXECUTABLE);
-        command.env("HOME", &run.env.home);
         command.args(["--output-format", "json", "--settings"]).arg(settings.to_string());
         if let Some(model) = run.model {
             command.args(["--model", model]);
@@ -57,20 +56,24 @@ fn reading(folder: &Path) -> String {
     format!("read_file({})", folder.display())
 }
 
+fn review_inputs(run: &ReviewRun) -> Vec<String> {
+    std::iter::once(run.standards_dir).chain(run.commit_file).map(reading).collect()
+}
+
 /// Antigravity keeps every run, a headless one too, and has no flag against it. It finds a
 /// conversation by the start of its id, so a run that got none is left alone.
 fn forget(env: &Env, conversation_id: &str) {
     if conversation_id.trim().is_empty() {
         return;
     }
-    if let Ok(mut cleaning) = Command::new(EXECUTABLE)
+    let mut cleanup = Command::new(EXECUTABLE);
+    cleanup
         .args(["conversations", "clean", "--yes", "--", conversation_id])
         .env("HOME", &env.home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::null());
+    if let Ok(mut cleaning) = process::spawn(&mut cleanup) {
         process::wait_within(&mut cleaning, CLEANUP_TIME_LIMIT).ok();
     }
 }
@@ -118,7 +121,7 @@ impl Agent for Antigravity {
             "agentMode": ASK_BEFORE_AN_EDIT,
             "enableTerminalSandbox": true,
             "toolPermission": RUN_SANDBOXED_COMMANDS_UNASKED,
-            "permissions": { "allow": [reading(run.standards_dir)], "deny": [WRITING_ANY_FILE] },
+            "permissions": { "allow": review_inputs(run), "deny": [WRITING_ANY_FILE] },
         });
         self.headless_command(run, &cannot_write)
     }
@@ -127,7 +130,7 @@ impl Agent for Antigravity {
         if !self.fixing_run_may_write(run.env, run.repo) {
             return self.review_command(run);
         }
-        let mut allowed = vec![reading(run.standards_dir)];
+        let mut allowed = review_inputs(run);
         allowed.extend(COMMITTING.map(String::from));
         let may_edit_and_commit = json!({
             "agentMode": ACCEPT_EDITS,

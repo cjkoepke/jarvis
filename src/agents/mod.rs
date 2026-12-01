@@ -30,6 +30,7 @@ pub struct ReviewModel {
 pub struct ReviewRun<'a> {
     pub env: &'a Env,
     pub standards_dir: &'a Path,
+    pub commit_file: Option<&'a Path>,
     pub repo: &'a Repo,
     pub model: Option<&'a str>,
 }
@@ -94,7 +95,12 @@ pub fn chosen(ids: &[String]) -> Result<Vec<&'static dyn Agent>> {
         return Ok(all());
     }
     let known_ids: Vec<&str> = all().iter().map(|agent| agent.id()).collect();
-    ids.iter()
-        .map(|id| by_id(id).with_context(|| format!("unknown agent `{id}`; known agents: {}", known_ids.join(", "))))
-        .collect()
+    let mut selected: Vec<&'static dyn Agent> = Vec::with_capacity(ids.len());
+    for id in ids {
+        let agent = by_id(id).with_context(|| format!("unknown agent `{id}`; known agents: {}", known_ids.join(", ")))?;
+        if !selected.iter().any(|existing| existing.id() == agent.id()) {
+            selected.push(agent);
+        }
+    }
+    Ok(selected)
 }

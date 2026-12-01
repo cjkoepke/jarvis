@@ -1,4 +1,4 @@
-use super::session::{Pick, Session};
+use super::session::Pick;
 use super::tiers::Tier;
 use super::Asking;
 use crate::agents::antigravity::Antigravity;
@@ -6,12 +6,13 @@ use crate::agents::hooks::{HookInput, Provider, Reply, Trigger};
 use crate::standards::Standards;
 use anyhow::Result;
 
-/// `run_workflow` runs a script that starts agents. Antigravity matches a tool's whole name.
+/// `run_workflow` runs a script that starts agents, and `swarm` adds workers when `action` is
+/// `add`. Antigravity matches a tool's whole name.
 pub const PROVIDER: Provider = Provider {
     agent: &Antigravity,
     triggers: &[Trigger {
         event: "PreToolUse",
-        matcher: Some("invoke_subagent|run_workflow"),
+        matcher: Some("invoke_subagent|run_workflow|swarm"),
     }],
     reply: hold,
 };
@@ -22,17 +23,21 @@ fn hold(standards: &Standards) -> Result<Reply> {
         &Asking {
             instruction: super::ask_for_a_typed_tier,
             owners_pick,
+            gates_call,
         },
     )
+}
+
+fn gates_call(input: &HookInput) -> bool {
+    input.tool_name.as_deref() != Some("swarm") || input.tool_action.as_deref() == Some("add")
 }
 
 /// Antigravity hands a hook the owner's last message itself, so its session log is not read.
 /// A subagent's conversation has no such message: another agent's reach it as system messages.
 fn owners_pick(input: &HookInput, tiers: &[Tier]) -> Result<Pick> {
-    let mut session = Session::default();
     let last_message = input.owners_last_message.as_deref().unwrap_or_default();
-    if !last_message.trim().is_empty() {
-        session.owner_wrote(last_message, tiers);
+    if last_message.trim().is_empty() {
+        return Ok(Pick::NoOwner);
     }
-    Ok(session.pick())
+    Ok(Pick::after_the_owner_wrote(last_message, tiers))
 }

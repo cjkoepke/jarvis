@@ -54,7 +54,7 @@ fn agrees_to_trust(repo: &Repo, agents: &[String]) -> Result<bool> {
         bail!("`jarvis repo init` asks before it trusts a repository, and this is not an interactive terminal; pass `--yes` to trust it without being asked");
     }
     let question = Picker {
-        title: &format!("Trust {} in {}?", repo.root.display(), agents.join(" and ")),
+        title: &format!("Trust {} in {}?", repo.root.display(), join_names(agents)),
         subtitle: "Every session of theirs here then runs with the repository's own settings, hooks and tools.",
         rows: vec![
             Row {
@@ -73,4 +73,13 @@ fn agrees_to_trust(repo: &Repo, agents: &[String]) -> Result<bool> {
     };
     let answer = question.ask(&mut Screen::open()?)?;
     Ok(matches!(answer, Answer::Chosen(0)))
+}
+
+fn join_names(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+    }
 }

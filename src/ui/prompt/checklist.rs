@@ -1,5 +1,5 @@
 use super::screen::{Key, Screen};
-use super::{footer, heading, row_line, Answer, RowLine};
+use super::{row_line, Answer, ListFrame, RowLine};
 use crate::ui::Tone;
 use anyhow::Result;
 
@@ -24,7 +24,8 @@ impl Checklist<'_> {
         let last = self.items.len().saturating_sub(1);
         let mut cursor = 0;
         loop {
-            screen.draw(&self.lines(cursor))?;
+            let lines = self.lines(cursor, screen.height());
+            screen.draw(&lines)?;
             match screen.read_key()? {
                 Key::Up | Key::Char('k') => cursor = cursor.checked_sub(1).unwrap_or(last),
                 Key::Down | Key::Char('j') => cursor = if cursor == last { 0 } else { cursor + 1 },
@@ -46,25 +47,32 @@ impl Checklist<'_> {
         indexed.filter(|(_, item)| item.checked).map(|(index, _)| index).collect()
     }
 
-    fn lines(&self, cursor: usize) -> Vec<String> {
+    fn lines(&self, cursor: usize, screen_height: Option<usize>) -> Vec<String> {
         let label_width = self.items.iter().map(|item| item.label.chars().count()).max().unwrap_or(0);
-        let items = self.items.iter().enumerate().map(|(index, item)| {
-            let checkbox = if item.checked {
-                format!("{} ", Tone::Good.paint("◉"))
-            } else {
-                format!("{} ", Tone::Muted.paint("○"))
-            };
-            row_line(RowLine {
-                under_cursor: index == cursor,
-                mark: &checkbox,
-                label: &format!("{:<label_width$}", item.label),
-                note: &item.note,
+        let items: Vec<String> = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let checkbox = if item.checked {
+                    format!("{} ", Tone::Good.paint("◉"))
+                } else {
+                    format!("{} ", Tone::Muted.paint("○"))
+                };
+                row_line(RowLine {
+                    under_cursor: index == cursor,
+                    mark: &checkbox,
+                    label: &format!("{:<label_width$}", item.label),
+                    note: &item.note,
+                })
             })
-        });
+            .collect();
 
-        let mut lines = heading(self.title, self.subtitle);
-        lines.extend(items);
-        lines.extend(footer(HELP));
-        lines
+        ListFrame {
+            title: self.title,
+            subtitle: self.subtitle,
+            help: HELP,
+        }
+        .lines(items, cursor, screen_height)
     }
 }

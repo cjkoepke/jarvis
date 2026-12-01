@@ -5,6 +5,7 @@ use crate::agents::{self, Agent};
 use crate::check::requirement::{Remedy, Requirement};
 use crate::check::CheckSubject;
 use crate::cli::RepoCmd;
+use crate::files::find_on_path;
 use crate::git::{self, repo::Repo};
 use crate::paths::Env;
 use crate::record::InstallRecord;
@@ -43,12 +44,21 @@ fn requirements<'a>(env: &'a Env, repo: &'a Repo) -> Vec<Requirement<'a>> {
     requirements
 }
 
-/// The agents jarvis is installed for, and the one that reviews when it is not among them.
+/// The agents jarvis is installed for (filtered to those on PATH when not explicitly named),
+/// plus the configured reviewer.
 fn agents(env: &Env) -> Vec<&'static dyn Agent> {
-    let installed = InstallRecord::load(env).map(|record| record.agent_ids).unwrap_or_default();
+    let record = InstallRecord::load(env);
+    let mut ids: Vec<String> = match &record {
+        Some(record) if record.agents_were_named => record.agent_ids.clone(),
+        Some(record) => record
+            .agent_ids
+            .iter()
+            .filter(|id| agents::by_id(id).is_some_and(|agent| find_on_path(agent.executable_name()).is_some()))
+            .cloned()
+            .collect(),
+        None => Vec::new(),
+    };
     let reviewer = Settings::load(&env.settings_file()).map(|settings| settings.review.agent).ok();
-
-    let mut ids = installed;
     ids.extend(reviewer.filter(|reviewer| !ids.contains(reviewer)));
     ids.iter().filter_map(|id| agents::by_id(id)).collect()
 }
@@ -68,7 +78,7 @@ fn fixing_setting_requirement(env: &Env) -> Requirement<'_> {
                     settings.save(&file)
                 }),
             }),
-        Err(error) => FIXING.warn(format!("{error:#}, so pushes go out unreviewed")).into(),
+        Err(error) => FIXING.fail(format!("{error:#}; repair that file")).into(),
     }
 }
 

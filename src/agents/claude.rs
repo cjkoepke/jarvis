@@ -23,6 +23,9 @@ impl Claude {
             .arg("--allowedTools")
             .args(REVIEW_COMMANDS)
             .env(STAY_IN_THE_REPO_VARIABLE, "1");
+        if let Some(file) = run.commit_file {
+            command.arg(format!("Read(/{})", file.display()));
+        }
         if let Some(model) = run.model {
             command.args(["--model", model]);
         }
@@ -66,7 +69,14 @@ impl Agent for Claude {
     }
 
     fn fixing_review_command(&self, run: &ReviewRun) -> Command {
+        if !self.fixing_run_may_write(run.env, run.repo) {
+            return self.review_command(run);
+        }
         self.headless_command(run)
+    }
+
+    fn fixing_run_may_write(&self, env: &Env, repo: &Repo) -> bool {
+        claude_repo::may_write(env, repo)
     }
 
     fn fixing_requirements<'a>(&self, env: &'a Env, repo: &'a Repo) -> Vec<Requirement<'a>> {

@@ -26,26 +26,34 @@ impl PushedRef {
         is_no_commit(&self.local_sha)
     }
 
-    pub fn has_commits_the_remote_lacks(&self, remote: &str) -> Result<bool> {
-        let newest = git::run(&[
-            "rev-list",
-            "--max-count=1",
-            &self.local_sha,
-            "--not",
-            &format!("--remotes={remote}"),
-        ])?;
-        Ok(!newest.is_empty())
+    /// The commits this ref sends that the remote lacks, newest first. A ref that is new on a
+    /// remote given as a URL names nothing that remote has, so every remote's refs stand in.
+    pub fn outgoing_commits(&self, remote_name: Option<&str>) -> Result<Vec<String>> {
+        let mut on_the_remote: Vec<String> = remote_name.map(|name| format!("--remotes={name}")).into_iter().collect();
+        if !is_no_commit(&self.remote_sha) && commit_exists(&self.remote_sha) {
+            on_the_remote.push(self.remote_sha.clone());
+        }
+        if on_the_remote.is_empty() {
+            on_the_remote.push("--remotes".to_string());
+        }
+        let mut args = vec!["rev-list", self.local_sha.as_str(), "--not"];
+        args.extend(on_the_remote.iter().map(String::as_str));
+        let commits = git::run(&args)?;
+        Ok(commits.lines().filter(|line| !line.is_empty()).map(str::to_string).collect())
     }
 }
 
-/// The pushed refs that have commits the remote lacks, by their name on the remote, and
-/// the tip of each.
+/// The pushed refs that have commits the remote lacks, their tips, and the exact outgoing commits.
 pub struct Outgoing {
-    pub remote: String,
     /// `None` for a push to a URL, which names no configured remote.
     pub remote_name: Option<String>,
     pub refs: Vec<String>,
+    pub pushed_tips: Vec<String>,
     pub commits: Vec<String>,
+}
+
+fn commit_exists(sha: &str) -> bool {
+    git::run(&["cat-file", "-e", &format!("{sha}^{{commit}}")]).is_ok()
 }
 
 fn is_no_commit(sha: &str) -> bool {

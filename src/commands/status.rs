@@ -52,10 +52,16 @@ fn gather(env: &Env) -> Vec<Check> {
             checks.push(custom_check(env));
             checks.extend(agents::hooks::checks(standards));
             for agent in record.agent_ids.iter().filter_map(|id| agents::by_id(id)) {
-                checks.extend(agents::checks::run(agent, env, standards));
+                checks.extend(agents::checks::run(agent, env, Some(standards)));
             }
         }
-        (Some(_), Err(error)) => checks.push(STANDARDS.fail(format!("{error:#}; run `jarvis install`"))),
+        (Some(record), Err(error)) => {
+            checks.push(STANDARDS.fail(format!("{error:#}; run `jarvis install`")));
+            checks.push(custom_check(env));
+            for agent in record.agent_ids.iter().filter_map(|id| agents::by_id(id)) {
+                checks.extend(agents::checks::run(agent, env, None));
+            }
+        }
         (None, _) => checks.push(STANDARDS.fail("jarvis is not installed here; run `jarvis install`")),
     }
     checks.push(git_version_check());

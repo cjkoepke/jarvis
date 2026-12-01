@@ -4,12 +4,11 @@ use crate::files::find_on_path;
 use crate::paths::Env;
 use crate::standards::Standards;
 
-pub fn run(agent: &dyn Agent, env: &Env, standards: &Standards) -> Vec<Check> {
-    let mut checks = vec![
-        executable_check(agent),
-        hooks_check(agent, env),
-        skills_check(agent, env, standards),
-    ];
+pub fn run(agent: &dyn Agent, env: &Env, standards: Option<&Standards>) -> Vec<Check> {
+    let mut checks = vec![executable_check(agent), hooks_check(agent, env)];
+    if let Some(standards) = standards {
+        checks.push(skills_check(agent, env, standards));
+    }
     checks.extend(approval_check(agent, env));
     checks
 }
@@ -31,7 +30,10 @@ fn executable_check(agent: &dyn Agent) -> Check {
 
 fn hooks_check(agent: &dyn Agent, env: &Env) -> Check {
     let hooks = subject(agent, "hooks");
-    let registered = hooks::file::registered(agent, env);
+    let registered = match hooks::file::registered(agent, env) {
+        Ok(registered) => registered,
+        Err(error) => return hooks.fail(format!("{error:#}; repair that file")),
+    };
 
     let events: Vec<&str> = hooks::placements(agent).iter().map(|placement| placement.trigger.event).collect();
     let is_registered = |event: &str| registered.iter().any(|hook| hook.event == event);

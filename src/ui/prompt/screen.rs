@@ -44,16 +44,23 @@ impl Screen {
         Ok(screen)
     }
 
+    /// A pseudo-terminal nobody gave a size reports no rows, which says nothing about its height.
+    pub fn height(&self) -> Option<usize> {
+        let (_, rows) = terminal::size().ok()?;
+        (rows > 0).then_some(usize::from(rows))
+    }
+
     pub fn draw(&mut self, lines: &[String]) -> Result<()> {
         self.erase()?;
+        let newline = if lines.len() == 1 { "" } else { "\r\n" };
         for line in lines {
             if self.colored {
-                write!(self.out, "{line}\r\n")?;
+                write!(self.out, "{line}{newline}")?;
             } else {
-                write!(self.out, "{}\r\n", strip_str(line))?;
+                write!(self.out, "{}{newline}", strip_str(line))?;
             }
         }
-        self.lines_drawn = u16::try_from(lines.len())?;
+        self.lines_drawn = if newline.is_empty() { 0 } else { u16::try_from(lines.len())? };
         Ok(self.out.flush()?)
     }
 

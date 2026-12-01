@@ -4,6 +4,8 @@ use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 const STANDARDS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/standards");
@@ -20,7 +22,12 @@ echo "$1" >> "$programs/brew-runs"
 const FAKE_REVIEWER: &str = r#"#!/bin/sh
 dir="$(dirname "$0")"
 cat > "$dir/prompt"
-git log --format=%H $JARVIS_PUSH_COMMITS --not --remotes="$JARVIS_PUSH_REMOTE" > "$dir/commits"
+printf '%s' "$HOME" > "$dir/home"
+if [ -n "$JARVIS_PUSH_COMMIT_FILE" ]; then
+    git log --no-walk --format=%H --stdin < "$JARVIS_PUSH_COMMIT_FILE" > "$dir/commits"
+else
+    git log --no-walk --format=%H $JARVIS_PUSH_COMMITS > "$dir/commits"
+fi
 if [ -f "$dir/fix" ] && [ "$JARVIS_REVIEW_FIX" = true ]; then
     mv "$dir/fix" fixed.rs
     git add fixed.rs
@@ -39,6 +46,13 @@ fi
 echo "$@" > "$dir/agy-args"
 cat > /dev/null
 cat "$dir/agy-reply"
+"#;
+
+/// Stays until it is killed, and says which process to look for. It runs with only the fake
+/// programs on `PATH`, so it names the system's tools by their folder.
+const FAKE_REVIEWER_THAT_NEVER_REPLIES: &str = r#"#!/bin/sh
+echo $$ > "${0%/*}/pid"
+exec /bin/sleep 60
 "#;
 
 /// One tier's name opens another's, as `Economy` and `Economy (Swarm)` do in the packaged standards.
@@ -142,7 +156,7 @@ impl Sandbox {
     }
 
     fn with_only_the_fake_programs<'a>(&self, command: &'a mut Command) -> &'a mut Command {
-        command.env("PATH", self.fake_programs_dir())
+        command.env_remove("JARVIS_REVIEWING").env("PATH", self.fake_programs_dir())
     }
 
     fn jarvis(&self, args: &[&str]) -> Output {
@@ -209,6 +223,10 @@ impl Sandbox {
     }
 
     fn git(&self, cwd: &Path, args: &[&str]) -> Output {
+        self.git_command(cwd, args).output().unwrap()
+    }
+
+    fn git_command(&self, cwd: &Path, args: &[&str]) -> Command {
         let mut git = Command::new("git");
         git.current_dir(cwd).args(args);
         self.with_only_the_sandbox_git_config(&mut git)
@@ -216,9 +234,8 @@ impl Sandbox {
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.com")
             .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .output()
-            .unwrap()
+            .env("GIT_COMMITTER_EMAIL", "test@example.com");
+        git
     }
 
     fn git_output(&self, cwd: &Path, args: &[&str]) -> String {
@@ -267,6 +284,17 @@ impl Sandbox {
     fn fixing_recorded_for(&self, commit: &str) -> Value {
         read_json(&self.kept_review_of(commit).join("review.json"))["fixing"].clone()
     }
+}
+
+fn eventually(mut holds: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if holds() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    holds()
 }
 
 fn read_json(path: &Path) -> Value {
@@ -343,6 +371,15 @@ fn registered_hooks_deliver_the_core_to_sessions_and_subagents() {
     let reply: Value = serde_json::from_slice(&reply.stdout).unwrap();
     let added_to_the_conversation = &reply["injectSteps"][0]["systemMessage"]["systemMessage"];
     assert!(added_to_the_conversation.as_str().unwrap().contains(core.trim()));
+
+    let mut suppressed = Command::new("/bin/sh");
+    suppressed.arg("-c").arg(registered_command);
+    let suppressed = sandbox
+        .with_only_the_fake_programs(&mut suppressed)
+        .env("JARVIS_REVIEWING", "1")
+        .output()
+        .unwrap();
+    assert!(suppressed.status.success() && suppressed.stdout.is_empty());
 }
 
 #[test]
@@ -425,19 +462,35 @@ fn antigravity_holds_back_agents_until_the_owners_last_message_picks_a_tier() {
     sandbox.install_tiers();
     let gate = &read_json(&sandbox.home.join(".gemini/config/hooks.json"))["jarvis"]["PreToolUse"][0];
     let gated_tools: Vec<&str> = gate["matcher"].as_str().unwrap().split('|').collect();
-    assert!(gated_tools.contains(&"invoke_subagent") && gated_tools.contains(&"run_workflow"));
-    let answer_after = |last_message: &str| {
-        let input = json!({ "hookEventName": "PreToolUse", "lastUserInput": last_message });
+    assert!(gated_tools.contains(&"invoke_subagent") && gated_tools.contains(&"run_workflow") && gated_tools.contains(&"swarm"));
+    let answer_for = |input: Value| {
         let reply = sandbox.run_hook(gate["hooks"][0]["command"].as_str().unwrap(), &input);
         assert!(reply.status.success());
         String::from_utf8(reply.stdout).unwrap()
     };
+    let answer_after = |last_message: &str| answer_for(json!({ "hookEventName": "PreToolUse", "lastUserInput": last_message }));
 
     let refusal: Value = serde_json::from_str(&answer_after("research this with a few agents")).unwrap();
     assert_eq!(refusal["decision"], "deny");
     assert!(TIERS.iter().all(|tier| refusal["reason"].as_str().unwrap().contains(tier)));
     assert_eq!(answer_after("Lavish (Swarm)"), "");
     assert_eq!(answer_after(""), "", "a subagent, which no owner has written to");
+
+    assert_eq!(
+        answer_for(json!({
+            "hookEventName": "PreToolUse",
+            "lastUserInput": "check the swarm",
+            "toolCall": { "name": "swarm", "args": { "action": "status" } }
+        })),
+        ""
+    );
+    let swarm_add: Value = serde_json::from_str(&answer_for(json!({
+        "hookEventName": "PreToolUse",
+        "lastUserInput": "spin up workers",
+        "toolCall": { "name": "swarm", "args": { "action": "add" } }
+    })))
+    .unwrap();
+    assert_eq!(swarm_add["decision"], "deny");
 }
 
 #[test]
@@ -493,7 +546,7 @@ fn a_bare_install_sets_up_an_agent_added_since_unless_the_agents_were_named() {
     sandbox.install();
     assert!(antigravity_hooks.exists());
 
-    assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());
+    assert!(sandbox.jarvis(&["install", "--agents", "claude,claude"]).status.success());
     sandbox.install();
     assert!(!antigravity_hooks.exists());
     assert_eq!(read_json(&record)["agent_ids"], json!(["claude"]));
@@ -686,6 +739,7 @@ fn a_reviewer_allowed_to_fix_commits_on_top_and_the_next_push_sends_its_fix() {
     sandbox.install();
     fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
     let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     let last_pushed = sandbox.head(&repo);
     sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
     let unfixed = sandbox.head(&repo);
@@ -701,11 +755,37 @@ fn a_reviewer_allowed_to_fix_commits_on_top_and_the_next_push_sends_its_fix() {
 }
 
 #[test]
+fn partial_fixes_refuse_the_push_and_an_interrupted_reviewer_allows_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
+
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    let reviewed = sandbox.head(&repo);
+    sandbox.reviewer_commits_a_fix();
+    sandbox.reviewer_replies("commit message unfixable\nVERDICT: FAIL");
+    let partial = sandbox.push(&repo);
+    assert!(!partial.status.success());
+    assert_eq!(sandbox.git_output(&repo, &["rev-parse", "HEAD^"]), reviewed);
+    assert!(sandbox.push(&repo).status.success());
+    assert_eq!(sandbox.remote_head(&repo), sandbox.head(&repo));
+
+    sandbox.write_program("claude", "#!/bin/sh\necho dirty >> README.md\nexit 1\n");
+    sandbox.commit(&repo, "more.rs", "fn more() {}\n");
+    let interrupted = sandbox.push(&repo);
+    assert!(interrupted.status.success());
+    assert_eq!(sandbox.git_output(&repo, &["diff", "--name-only"]), "README.md");
+}
+
+#[test]
 fn a_reviewer_does_not_fix_a_push_of_refs_its_commits_would_not_follow() {
     let sandbox = Sandbox::new();
     sandbox.install();
     fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
     let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
     let unfixed = sandbox.head(&repo);
     sandbox.git_output(&repo, &["branch", "topic"]);
@@ -740,6 +820,8 @@ fn every_review_is_kept_with_what_ruled_out_a_fix() {
     assert_eq!(read_json(&kept.join("review.json"))["remote"], "origin");
 
     fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
+    assert_eq!(fixing_when_pushing("untrusted.rs", &["main"]), "read-only-agent");
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     assert_eq!(fixing_when_pushing("on.rs", &["main"]), "allowed");
     assert_eq!(fixing_when_pushing("two.rs", &["main", "main:refs/heads/other"]), "several-refs");
     assert_eq!(fixing_when_pushing("topic.rs", &["topic"]), "ref-not-checked-out");
@@ -748,17 +830,80 @@ fn every_review_is_kept_with_what_ruled_out_a_fix() {
 }
 
 #[test]
-fn review_metadata_omits_a_remote_given_as_a_url() {
+fn a_push_to_a_url_is_reviewed_without_naming_it_and_without_what_remotes_already_have() {
     let sandbox = Sandbox::new();
     sandbox.install();
     let repo = sandbox.repo_with_one_pushed_commit();
     sandbox.commit(&repo, "direct.rs", "fn main() {}\n");
+    let pushed = sandbox.head(&repo);
     let remote = sandbox.home.join("remote.git");
+    sandbox.git_output(&repo, &["update-ref", "refs/remotes/other/main", &pushed]);
+    let push_to = |url: &str, refspec: &str| sandbox.git(&repo, &["push", url, refspec]).status.success();
+    let remote_recorded_for = |commit: &str| read_json(&sandbox.kept_review_of(commit).join("review.json"))["remote"].clone();
 
-    assert!(sandbox.git(&repo, &["push", remote.to_str().unwrap(), "main"]).status.success());
+    assert!(push_to(remote.to_str().unwrap(), "main"));
+    assert_eq!(remote_recorded_for(&pushed), Value::Null);
+    assert_eq!(sandbox.commits_the_reviewer_found(), format!("{pushed}\n"));
 
-    let kept = sandbox.kept_review_of(&sandbox.head(&repo));
-    assert_eq!(read_json(&kept.join("review.json"))["remote"], Value::Null);
+    sandbox.commit(&repo, "fresh.rs", "fn fresh() {}\n");
+    let new_on_the_remote = sandbox.head(&repo);
+    assert!(push_to(remote.to_str().unwrap(), "HEAD:refs/heads/fresh"));
+    assert_eq!(sandbox.commits_the_reviewer_found(), format!("{new_on_the_remote}\n"));
+
+    let rewritten_to_the_home = format!("url.{}/.insteadOf", sandbox.home.display());
+    sandbox.git_output(&repo, &["config", &rewritten_to_the_home, "short:"]);
+    sandbox.commit(&repo, "rewritten.rs", "fn rewritten() {}\n");
+    assert!(push_to("short:remote.git", "main"));
+    assert_eq!(remote_recorded_for(&sandbox.head(&repo)), Value::Null);
+}
+
+#[test]
+fn the_reviewer_runs_in_the_installs_home_whatever_home_the_push_has() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    let another_home = sandbox.home.join("another-home");
+    fs::create_dir(&another_home).unwrap();
+
+    let mut push = sandbox.git_command(&repo, &["push", "origin", "main"]);
+    push.env("HOME", &another_home)
+        .env("GIT_CONFIG_GLOBAL", sandbox.home.join(".gitconfig"));
+
+    assert!(push.output().unwrap().status.success());
+    let reviewers_home = fs::read_to_string(sandbox.fake_programs_dir().join("home")).unwrap();
+    assert_eq!(Path::new(&reviewers_home), sandbox.home);
+}
+
+#[test]
+fn stopping_a_review_stops_the_reviewer_with_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    let on_the_remote = sandbox.head(&repo);
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    let pushed = format!("refs/heads/main {} refs/heads/main {on_the_remote}\n", sandbox.head(&repo));
+    let pid_file = sandbox.fake_programs_dir().join("pid");
+    sandbox.write_program("claude", FAKE_REVIEWER_THAT_NEVER_REPLIES);
+    let is_running = |pid: &str| Command::new("/bin/kill").args(["-0", pid]).output().unwrap().status.success();
+
+    let mut pre_push = Command::new(env!("CARGO_BIN_EXE_jarvis"));
+    pre_push.current_dir(&repo).arg("--home").arg(&sandbox.home);
+    pre_push.args(["pre-push", "origin", "origin"]).stdin(Stdio::piped());
+    sandbox.with_only_the_fake_programs(&mut pre_push);
+    let mut reviewing = sandbox.with_only_the_sandbox_git_config(&mut pre_push).spawn().unwrap();
+    reviewing.stdin.take().unwrap().write_all(pushed.as_bytes()).unwrap();
+    assert!(eventually(|| fs::read_to_string(&pid_file).is_ok_and(|pid| pid.ends_with('\n'))));
+    let reviewer = fs::read_to_string(&pid_file).unwrap().trim().to_string();
+    assert!(is_running(&reviewer));
+
+    let stopped = Command::new("/bin/kill")
+        .args(["-TERM", &reviewing.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(stopped.success());
+    assert!(!reviewing.wait().unwrap().success());
+    assert!(eventually(|| !is_running(&reviewer)));
 }
 
 #[test]
@@ -771,6 +916,7 @@ fn a_fixing_reviewer_finds_the_gpg_agent_started_when_the_repository_signs_commi
     fs::write(&fake_gpgconf, "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/gpgconf-args\"\n").unwrap();
     fs::set_permissions(&fake_gpgconf, fs::Permissions::from_mode(0o755)).unwrap();
     let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
     sandbox.git_output(&repo, &["config", "commit.gpgsign", "true"]);
 
@@ -820,7 +966,10 @@ fn your_own_standards_replace_and_extend_the_packaged_ones_and_outlast_an_uninst
     let packaged_review = fs::read_to_string(Path::new(STANDARDS).join("skills/review/SKILL.md")).unwrap();
     assert!(sandbox.jarvis(&["install", "--packaged"]).status.success());
 
-    assert!(sandbox.jarvis(&["clone", "skills/review"]).status.success());
+    let cloned = sandbox.jarvis(&["clone", "skills/review", "skills/review"]);
+    assert!(cloned.status.success());
+    let said = String::from_utf8([cloned.stdout, cloned.stderr].concat()).unwrap();
+    assert_eq!(said.lines().filter(|line| line.contains("skills/review")).count(), 1);
     let own_review = custom.join("skills/review/SKILL.md");
     assert_eq!(fs::read_to_string(&own_review).unwrap(), packaged_review);
     assert!(!sandbox.jarvis(&["clone", "skills/no-such-skill"]).status.success());
@@ -859,11 +1008,13 @@ fn your_own_standards_replace_and_extend_the_packaged_ones_and_outlast_an_uninst
 #[test]
 fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_setting_alone() {
     let sandbox = Sandbox::new();
+    sandbox.write_program("codex", "#!/bin/sh\n");
     sandbox.install();
     let repo = sandbox.repo_with_one_pushed_commit();
     let repo_folder = repo.to_str().unwrap();
     let claude_trust = sandbox.home.join(".claude.json");
     let codex_config = sandbox.home.join(".codex/config.toml");
+    let antigravity_settings = sandbox.home.join(".gemini/antigravity-cli/settings.json");
     let repo_settings = repo.join(".claude/settings.json");
     let codex_config_before = "# mine\n[projects.\"/elsewhere\"]\ntrust_level = \"untrusted\"\n";
     fs::create_dir_all(repo_settings.parent().unwrap()).unwrap();
@@ -875,7 +1026,7 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     fs::write(&codex_config, codex_config_before).unwrap();
     fs::write(
         &repo_settings,
-        r#"{"permissions":{"allow":["Bash(ls *)","Bash(sed *)"],"deny":["Read(.env)"]}}"#,
+        r#"{"permissions":{"allow":["Bash(ls *)","Bash(git add *)"],"deny":["Read(.env)"]}}"#,
     )
     .unwrap();
 
@@ -886,6 +1037,7 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     assert_eq!(files.map(|file| fs::read(file).unwrap()), before_init);
     assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     assert!(sandbox.jarvis_in(&repo, &["repo", "audit"]).status.success());
+    assert!(!antigravity_settings.exists());
 
     let trust = read_json(&claude_trust);
     assert_eq!(trust["numStartups"], 3);
@@ -894,7 +1046,8 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     let settings = read_json(&repo_settings);
     let allowed = settings["permissions"]["allow"].as_array().unwrap();
     assert_eq!(allowed[0], "Bash(ls *)");
-    assert_eq!(allowed.iter().filter(|rule| *rule == "Bash(sed *)").count(), 1);
+    assert_eq!(allowed.iter().filter(|rule| *rule == "Bash(git add *)").count(), 1);
+    assert!(!allowed.iter().any(|rule| rule == "Bash(sed *)"));
     assert!(allowed.iter().any(|rule| rule == "Bash(git commit *)"));
     assert_eq!(settings["permissions"]["deny"][0], "Read(.env)");
     let codex = fs::read_to_string(&codex_config).unwrap();
@@ -904,6 +1057,29 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     let after_the_first_init = files.map(|file| fs::read(file).unwrap());
     assert!(sandbox.jarvis_in(&repo, &["repo", "init"]).status.success());
     assert_eq!(files.map(|file| fs::read(file).unwrap()), after_the_first_init);
+
+    fs::write(sandbox.home.join(".claude/settings.json"), "{not json").unwrap();
+    let status: Value = serde_json::from_slice(&sandbox.jarvis(&["status", "--format", "json"]).stdout).unwrap();
+    let claude_hooks = status["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["area"] == "Claude Code" && row["name"] == "hooks")
+        .unwrap();
+    assert_eq!(claude_hooks["status"], "fail");
+}
+
+#[test]
+fn repo_init_readies_an_agent_named_at_install_that_is_not_on_path() {
+    let sandbox = Sandbox::new();
+    let named = sandbox.jarvis(&["install", "--standards", STANDARDS, "--agents", "codex"]);
+    assert!(named.status.success());
+    let repo = sandbox.repo_with_one_pushed_commit();
+
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
+
+    let codex = fs::read_to_string(sandbox.home.join(".codex/config.toml")).unwrap();
+    assert!(codex.contains(&format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", repo.display())));
 }
 
 #[test]

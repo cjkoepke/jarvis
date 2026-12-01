@@ -10,8 +10,12 @@ it is built.
 ```sh
 cargo build
 cargo test
-cargo clippy --all-targets
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
 ```
+
+CI runs the format check, clippy and the tests on a pinned Rust, so a new
+lint only arrives with a change to `.github/workflows/ci.yml`.
 
 Run it against a throwaway home, never the real one:
 
@@ -99,7 +103,8 @@ agent session.
 - **`settings`** opens a keyboard-driven screen for the machine's defaults and
   saves each change as it is made.
 - **`repo init`** readies the checkout it is run in for a fixing reviewer. For
-  each installed agent, and for the reviewer when it is not one of them, it
+  each installed agent (filtered to those on `PATH` when `--agents` was not
+  explicitly named), and for the reviewer when it is not one of them, it
   records that the repository is trusted. For Claude Code it also adds the
   [permission rules](#letting-the-reviewer-fix) to the repository's
   `.claude/settings.json`. Where an agent does not trust the repository yet,
@@ -180,14 +185,14 @@ agent session.
   `item_completed` event holding a `UserMessage`, and the first
   `session_meta` line says where the session came from: `exec` and a
   subagent have no owner. (https://learn.chatgpt.com/docs/hooks)
-- **Tier pick, Antigravity.** The hook is on `invoke_subagent` and
-  `run_workflow`, which runs a script that starts agents. A matcher has to
-  match a tool's whole name. The owner picks by typing. Antigravity hands
-  every hook the owner's last message as `lastUserInput`, so the pick is read
-  from there and no session log is opened. A subagent is a conversation of
-  its own that other agents write to as system messages, so its
-  `lastUserInput` is empty and its calls go through.
-  (https://antigravity.google/docs/hooks)
+- **Tier pick, Antigravity.** The hook is on `invoke_subagent`,
+  `run_workflow` (which runs a script that starts agents), and `swarm` (only
+  when `toolCall.args.action` is `"add"`). A matcher has to match a tool's
+  whole name. The owner picks by typing. Antigravity hands every hook the
+  owner's last message as `lastUserInput`, so the pick is read from there and
+  no session log is opened. A subagent is a conversation of its own that other
+  agents write to as system messages, so its `lastUserInput` is empty and its
+  calls go through. (https://antigravity.google/docs/hooks)
 - **Core cap.** Claude Code drops hook context longer than 10,000 characters
   (https://code.claude.com/docs/en/hooks). The cap is 6,000 because a core
   that long stops being followed.
@@ -210,19 +215,36 @@ agent session.
   `<local ref> <local sha> <remote ref> <remote sha>`, where an all-zero sha
   means no commit. Results go to stderr, which git relays to whoever ran
   `git push`.
+- **Outgoing commits.** jarvis lists them itself, with `git rev-list` from
+  each pushed tip, leaving out what the named remote's refs hold and the
+  commit git says the remote ref is at, when that commit is here. A ref that
+  is new on a remote given as a URL has neither, so every remote's refs stand
+  in: without them the whole history would be up for review. Git hands the
+  hook a URL in place of a name for a push to a URL, and the URL as it was
+  typed where `insteadOf` rewrote it, so a name only counts when `git remote`
+  lists it.
+- **The reviewer's process group.** A reviewer starts programs of its own,
+  and a time limit only ends them when the whole group is killed, so the
+  reviewer runs in a group of its own. Ctrl-C and a closed terminal only
+  reach the group git is in. So while a child runs, jarvis catches the
+  signals that stop it, kills the child's group and then ends the way the
+  signal would have ended it.
 - **One review per push.** A refusal is recorded in
-  `~/.jarvis/refused-pushes.json` as the remote URL and ref with the tip that
-  ref had on the remote. The next push skips its review only while the remote
-  ref still has that tip, and the record is dropped as soon as a push is let
-  through. So the pass is spent once and cannot outlive a push, even one made
-  from another clone.
+  `~/.jarvis/refused-pushes.json` keyed by a SHA-256 hash of the scrubbed
+  remote URL and ref, with the tip that ref had on the remote, so URL tokens
+  are never written to disk and the newest 100 entries bound the file. The next
+  push skips its review only while the remote ref still has that tip, and the
+  record is dropped as soon as a push is let through. So the pass is spent once
+  and cannot outlive a push, even one made from another clone.
 - **Fixing reviewer.** A pre-push hook cannot change which commits its push
   sends, so a push the reviewer fixed is refused like any other and the fix
   rides on the one unreviewed push that follows. The reviewer commits on
   `HEAD`, so it only fixes a push of a single ref that moves with `HEAD`, the
   checked-out branch or `HEAD` itself, with no uncommitted edits to tracked
   files; any other push gets the read-only review. `VERDICT: FIXED` is
-  only believed when `HEAD` gained commits on top of the pushed one.
+  only believed when `HEAD` gained commits on top of the pushed one. A
+  reviewer that commits and then passes, or ends without a verdict, leaves
+  commits the push does not send, and the push says so.
 - **Kept reviews.** The terminal only shows a review's findings, and the push
   after a refusal is not reviewed, so what a reviewer did has to outlast its
   run. Each review gets a folder in `~/.jarvis/reviews`, named by the time it
@@ -275,12 +297,17 @@ agent session.
   The file is edited with `toml_edit`, which keeps its comments and order, and
   no second header is ever added for a folder: a duplicate, or any other trust
   level, stops Codex from starting.
-- **Fixing run, Claude Code.** It drops the read-only run's `--tools` limit.
+- **Fixing run, Claude Code.** It drops the read-only run's `--tools` limit,
+  only where the repository is trusted with an edit rule or the person's own
+  settings allow editing, keeping the read-only run everywhere else. A rule
+  of the person's own is written for every repository, so it only counts when
+  it names no path or one that reaches every file, and a rule that denies
+  editing every file rules the run out.
   `--safe-mode` keeps `CLAUDE.md`, skills and hooks out of the review, but
   permission settings still apply and `--permission-prompts none` denies what
   they do not allow. Claude Code denies a `git` command that follows a `cd`,
   so `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` keeps the reviewer's shell in
-  the repository.
+  the repository. Every reviewer run receives the install's home as `HOME`.
 - **Fixing run, Codex.** It drops the read-only run's `--sandbox read-only`,
   so Codex picks the sandbox, which is `workspace-write` in a repository the
   person trusted. Codex picks the same for a repository marked `untrusted`, so
@@ -406,7 +433,10 @@ agent session.
   it as it is, and `install` and `status` say when it has the jarvis hooks
   switched off.
 - **Skills.** Only skill folders carrying a `.jarvis` file are replaced or
-  removed, which keeps a person's own skill with the same name safe.
+  removed, which keeps a person's own skill with the same name safe. A skill
+  is put together beside the others before it takes its place, with its
+  `.jarvis` file written first, so an install cut short leaves a folder the
+  next install or uninstall removes.
   Antigravity's go to `~/.gemini/config/skills`, the one folder its CLI, app
   and IDE all read. Its CLI reads Codex's `~/.agents/skills` too, and takes
   the copy under `~/.gemini` where both hold a skill
@@ -452,7 +482,8 @@ agent session.
   the block taller than the redraw expects.
 - **Tests.** `tests/e2e.rs` has its own sandbox because no crate gives a
   throwaway home together with a git whose global config lives in it. Every git
-  call goes through `git()` so the real user and system config are never read.
+  call is built by `git_command()`, which `git()` runs, so the real user and
+  system config are never read.
   Every jarvis run a test starts gets a `PATH` holding only the sandbox's fake
   programs and a link to the real git, so no test can reach a real package
   manager, on a machine that has one or not. `git()` keeps the inherited
@@ -501,7 +532,6 @@ Claude Code needs the repository trusted and these rules in its
   "permissions": {
     "allow": [
       "Edit(/**)",
-      "Bash(sed *)",
       "Bash(git status *)",
       "Bash(git add *)",
       "Bash(git commit *)",
@@ -512,8 +542,12 @@ Claude Code needs the repository trusted and these rules in its
 ```
 
 `Edit(/**)` covers every tool that writes files and stops at the folder the
-reviewer starts in, which also bounds `sed -i`. Git starts a hook in the top
-folder of the checkout, so that is the repository's edge.
+reviewer starts in. Git starts a hook in the top folder of the checkout, so
+that is the repository's edge.
+
+An earlier `repo init` also wrote `Bash(sed *)`, which no review needs. Where
+a repository still holds it, `repo audit` warns and offers to remove it,
+unticked: nothing tells that rule from one the person added themselves.
 
 Codex and Antigravity only need the repository trusted. For Antigravity that
 trust is all a repository can say, so a fixing review there gets the rules to
@@ -561,13 +595,16 @@ jarvis sets for the review:
 
 | Variable | Holds |
 | --- | --- |
-| `JARVIS_PUSH_REMOTE` | The remote being pushed to. |
-| `JARVIS_PUSH_COMMITS` | The tip of each pushed ref the remote lacks, separated by spaces. |
+| `JARVIS_PUSH_COMMITS` | The outgoing commits, separated by spaces and listed newest first within each ref. |
+| `JARVIS_PUSH_COMMIT_FILE` | For lists larger than 16 KiB, the path to the review's `commits.txt`, with one outgoing commit per line. |
 | `JARVIS_STANDARDS` | The installed standards folder, holding `core/` and `skills/`. |
 | `JARVIS_REVIEW_FIX` | `true` when the reviewer may fix what it finds and commit, `false` otherwise. |
+| `JARVIS_REVIEWING` | `1` during a headless pre-push review, so jarvis's own hooks return without injecting the core a second time or gating tools. |
 
 The review skill must ask for a last line of `VERDICT: PASS`, `VERDICT: FIXED`
-or `VERDICT: FAIL`. jarvis reads only that line.
+or `VERDICT: FAIL`. jarvis reads only that line. `VERDICT: FAIL` or
+`VERDICT: FIXED` anywhere on it refuses the push, so wording around a verdict
+never lets a refused push out, and `VERDICT: PASS` has to stand alone.
 
 ## Source layout
 
@@ -609,12 +646,13 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - A kept review of Claude Code or Antigravity holds its reply and errors
   only. Neither prints anything else in a headless run, so the commands it ran
   and the ones denied are not kept.
-- A kept review is not scrubbed. A push to a URL that carries a token leaves
-  the token in `errors.log` wherever the reviewer printed the remote.
 - `repo audit` compares rules by their spelling, so it asks for the ones
   `repo init` writes even where a broader rule already allows the same. It
   does not look for what would still stop a fix: a Claude Code `deny` rule, or
   a Codex `sandbox_mode` set in a config file.
+- An edit rule in the person's own Claude Code settings that names a folder
+  holding the repository does not count as allowing a fix there. Only one
+  that reaches every file does.
 - `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are not followed. jarvis reads and
   writes each agent's files under the home folder only.
 - No Homebrew formula and no release build yet. Until there are, `update` only
@@ -633,14 +671,11 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - Antigravity records the prompt of a headless `agy` run like a message the
   owner typed, so the gate holds back that run's agents as well, unless the
   prompt picks a tier.
-- A swarm the owner starts in Antigravity with `/swarm` adds its workers
-  without a pick. One `swarm` tool adds them and keeps the swarm going, and a
-  matcher only sees the tool's name.
 - jarvis has only run inside Antigravity's CLI, `agy` 1.5.20. Its app and IDE
   read the same hooks file and skills folder.
 - Antigravity has no flag that keeps a person's own rules, skills and hooks out
-  of a run, so they reach its reviewer, which also gets the core a second time
-  from the session hook.
+  of a run, so they reach its reviewer. jarvis's own hooks are suppressed via
+  `JARVIS_REVIEWING`.
 - A command the person's own Antigravity rules allow may leave the sandbox in
   a review as well.
 - An Antigravity reviewer that has to ask ends its run without a reply, and
