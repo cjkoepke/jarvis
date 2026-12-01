@@ -40,8 +40,7 @@ pub fn owners_pick(rollout: &Path, tiers: &[Tier]) -> Result<Pick> {
         if payload["type"] == "item_completed" && payload["item"]["type"] == "UserMessage" {
             let message = text_of(&payload["item"]["content"]);
             if !message.trim_start().starts_with(QUESTION_REPLY) {
-                let picked = tiers.iter().any(|tier| tier.is_picked_by(&message));
-                return ControlFlow::Break(if picked { Pick::Made } else { Pick::NotMade });
+                return ControlFlow::Break(Pick::after_the_owner_wrote(&message, tiers));
             }
         }
         ControlFlow::Continue(())

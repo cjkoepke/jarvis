@@ -23,8 +23,7 @@ pub fn owners_pick(transcript: &Path, tiers: &[Tier]) -> Result<Pick> {
             return ControlFlow::Continue(());
         }
         if let Some(message) = typed_message(&entry) {
-            let picked = tiers.iter().any(|tier| tier.is_picked_by(&message));
-            return ControlFlow::Break(if picked { Pick::Made } else { Pick::NotMade });
+            return ControlFlow::Break(Pick::after_the_owner_wrote(&message, tiers));
         }
         if entry["type"] == "user"
             && entry["origin"]["kind"].as_str().is_none_or(|kind| kind == OWNER)

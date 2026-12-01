@@ -16,25 +16,13 @@ pub enum Pick {
     NoOwner,
 }
 
-/// What the owner has said so far.
-#[derive(Default)]
-pub struct Session {
-    owner_has_written: bool,
-    tier_is_picked: bool,
-}
-
-impl Session {
+impl Pick {
     /// A message the owner typed ends the pick before it, and makes one when it names a tier.
-    pub fn owner_wrote(&mut self, message: &str, tiers: &[Tier]) {
-        self.owner_has_written = true;
-        self.tier_is_picked = tiers.iter().any(|tier| tier.is_picked_by(message));
-    }
-
-    pub fn pick(&self) -> Pick {
-        match (self.owner_has_written, self.tier_is_picked) {
-            (_, true) => Pick::Made,
-            (true, false) => Pick::NotMade,
-            (false, false) => Pick::NoOwner,
+    pub fn after_the_owner_wrote(message: &str, tiers: &[Tier]) -> Pick {
+        if tiers.iter().any(|tier| tier.is_picked_by(message)) {
+            Pick::Made
+        } else {
+            Pick::NotMade
         }
     }
 }
