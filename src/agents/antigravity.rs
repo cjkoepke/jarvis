@@ -63,14 +63,14 @@ fn forget(env: &Env, conversation_id: &str) {
     if conversation_id.trim().is_empty() {
         return;
     }
-    if let Ok(mut cleaning) = Command::new(EXECUTABLE)
+    let mut cleanup = Command::new(EXECUTABLE);
+    cleanup
         .args(["conversations", "clean", "--yes", "--", conversation_id])
         .env("HOME", &env.home)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::null());
+    if let Ok(mut cleaning) = process::spawn(&mut cleanup) {
         process::wait_within(&mut cleaning, CLEANUP_TIME_LIMIT).ok();
     }
 }

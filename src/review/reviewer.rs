@@ -106,7 +106,7 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
         .stdin(File::open(transcript.prompt_file())?)
         .stdout(File::create(transcript.reply_file())?)
         .stderr(File::create(transcript.errors_file())?);
-    let mut child = command.spawn().with_context(|| format!("starting {}", agent.display_name()))?;
+    let mut child = process::spawn(&mut command).with_context(|| format!("starting {}", agent.display_name()))?;
 
     let status = process::wait_within(&mut child, TIME_LIMIT)?
         .with_context(|| format!("the reviewer took longer than {} minutes", TIME_LIMIT.as_secs() / 60))?;

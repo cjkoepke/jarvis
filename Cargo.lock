@@ -265,6 +265,7 @@ dependencies = [
  "comfy-table",
  "crossterm",
  "include_dir",
+ "libc",
  "pulldown-cmark",
  "serde",
  "serde_json",
