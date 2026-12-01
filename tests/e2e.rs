@@ -527,7 +527,7 @@ fn a_bare_install_sets_up_an_agent_added_since_unless_the_agents_were_named() {
     sandbox.install();
     assert!(antigravity_hooks.exists());
 
-    assert!(sandbox.jarvis(&["install", "--agents", "claude"]).status.success());
+    assert!(sandbox.jarvis(&["install", "--agents", "claude,claude"]).status.success());
     sandbox.install();
     assert!(!antigravity_hooks.exists());
     assert_eq!(read_json(&record)["agent_ids"], json!(["claude"]));
@@ -888,7 +888,8 @@ fn your_own_standards_replace_and_extend_the_packaged_ones_and_outlast_an_uninst
     let packaged_review = fs::read_to_string(Path::new(STANDARDS).join("skills/review/SKILL.md")).unwrap();
     assert!(sandbox.jarvis(&["install", "--packaged"]).status.success());
 
-    assert!(sandbox.jarvis(&["clone", "skills/review"]).status.success());
+    let cloned = sandbox.jarvis(&["clone", "skills/review", "skills/review"]);
+    assert!(cloned.status.success());
     let own_review = custom.join("skills/review/SKILL.md");
     assert_eq!(fs::read_to_string(&own_review).unwrap(), packaged_review);
     assert!(!sandbox.jarvis(&["clone", "skills/no-such-skill"]).status.success());
