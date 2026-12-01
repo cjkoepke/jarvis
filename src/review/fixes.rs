@@ -56,7 +56,7 @@ fn moves_with_head(pushed: &PushedRef) -> bool {
 /// How many commits HEAD gained on top of the pushed one. Zero when it gained none
 /// or no longer contains the pushed commit.
 pub fn commits_on_top_of(outgoing: &Outgoing) -> Result<usize> {
-    let [pushed_tip] = &outgoing.commits[..] else {
+    let [pushed_tip] = &outgoing.pushed_tips[..] else {
         return Ok(0);
     };
     let counts = git::run(&["rev-list", "--left-right", "--count", &format!("{pushed_tip}...HEAD")])?;

@@ -10,6 +10,7 @@ use crate::standards::{Skill, Standards};
 use anyhow::{bail, Context, Result};
 use std::fmt;
 use std::fs::{self, File};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const TIME_LIMIT: Duration = Duration::from_secs(600);
@@ -18,6 +19,7 @@ const REVIEW_SKILL: &str = "review";
 const STANDARDS_VARIABLE: &str = "JARVIS_STANDARDS";
 const REMOTE_VARIABLE: &str = "JARVIS_PUSH_REMOTE";
 const COMMITS_VARIABLE: &str = "JARVIS_PUSH_COMMITS";
+const COMMIT_FILE_VARIABLE: &str = "JARVIS_PUSH_COMMIT_FILE";
 const FIX_VARIABLE: &str = "JARVIS_REVIEW_FIX";
 
 pub struct Reviewer<'a> {
@@ -86,9 +88,12 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
     fs::write(transcript.prompt_file(), format!("{}\n\n{skill}", reviewer.core))?;
 
     let standards_dir = env.installed_standards_dir();
+    let commits = outgoing.commits.join(" ");
+    let commit_file = large_commit_list(&commits, transcript.dir())?;
     let run = ReviewRun {
         env,
         standards_dir: &standards_dir,
+        commit_file: commit_file.as_deref(),
         repo,
         model: reviewer.model,
     };
@@ -101,11 +106,19 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
     command
         .env(STANDARDS_VARIABLE, &standards_dir)
         .env(FIX_VARIABLE, may_fix.to_string())
-        .env(REMOTE_VARIABLE, &outgoing.remote)
-        .env(COMMITS_VARIABLE, outgoing.commits.join(" "))
         .stdin(File::open(transcript.prompt_file())?)
         .stdout(File::create(transcript.reply_file())?)
         .stderr(File::create(transcript.errors_file())?);
+    if let Some(file) = commit_file {
+        command.env_remove(COMMITS_VARIABLE).env(COMMIT_FILE_VARIABLE, file);
+    } else {
+        command.env(COMMITS_VARIABLE, commits).env_remove(COMMIT_FILE_VARIABLE);
+    }
+    if let Some(remote_name) = &outgoing.remote_name {
+        command.env(REMOTE_VARIABLE, remote_name);
+    } else {
+        command.env_remove(REMOTE_VARIABLE);
+    }
     let mut child = process::spawn(&mut command).with_context(|| format!("starting {}", agent.display_name()))?;
 
     let status = process::wait_within(&mut child, TIME_LIMIT)?
@@ -117,4 +130,14 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
         bail!("{} stopped with {status}: {last_error}", agent.display_name());
     }
     reply
+}
+
+fn large_commit_list(commits: &str, dir: &Path) -> Result<Option<PathBuf>> {
+    const INLINE_LIMIT: usize = 16 * 1024;
+    if commits.len() <= INLINE_LIMIT {
+        return Ok(None);
+    }
+    let file = dir.join("commits.txt");
+    fs::write(&file, commits.replace(' ', "\n") + "\n")?;
+    Ok(Some(file))
 }

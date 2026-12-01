@@ -23,6 +23,9 @@ impl Claude {
             .arg("--allowedTools")
             .args(REVIEW_COMMANDS)
             .env(STAY_IN_THE_REPO_VARIABLE, "1");
+        if let Some(file) = run.commit_file {
+            command.arg(format!("Read(/{})", file.display()));
+        }
         if let Some(model) = run.model {
             command.args(["--model", model]);
         }

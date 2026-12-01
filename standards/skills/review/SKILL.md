@@ -9,21 +9,23 @@ Judge the commits against the standards in your context and the skills that bear
 
 ## Find the commits
 
-Before a push, jarvis names what is being pushed:
+Before a push, jarvis names the commits being pushed:
 
 ```sh
-printenv JARVIS_PUSH_REMOTE
 printenv JARVIS_PUSH_COMMITS
+printenv JARVIS_PUSH_COMMIT_FILE
 printenv JARVIS_STANDARDS
 ```
 
 With those values, read each commit's message and change:
 
 ```sh
-git log -p <JARVIS_PUSH_COMMITS> --not --remotes=<JARVIS_PUSH_REMOTE>
+git log --no-walk -p <JARVIS_PUSH_COMMITS>
 ```
 
-When the variables are not set, review what the current branch has that no remote has:
+For a large push, `JARVIS_PUSH_COMMIT_FILE` names a file containing one commit ID per line. Read its IDs in batches and use the same command for each batch.
+
+When neither commit variable is set, review what the current branch has that no remote has:
 
 ```sh
 git log -p HEAD --not --remotes

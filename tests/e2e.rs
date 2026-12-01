@@ -20,7 +20,16 @@ echo "$1" >> "$programs/brew-runs"
 const FAKE_REVIEWER: &str = r#"#!/bin/sh
 dir="$(dirname "$0")"
 cat > "$dir/prompt"
-git log --format=%H $JARVIS_PUSH_COMMITS --not --remotes="$JARVIS_PUSH_REMOTE" > "$dir/commits"
+if [ -n "$JARVIS_PUSH_COMMIT_FILE" ]; then
+    git log --no-walk --format=%H --stdin < "$JARVIS_PUSH_COMMIT_FILE" > "$dir/commits"
+else
+    git log --no-walk --format=%H $JARVIS_PUSH_COMMITS > "$dir/commits"
+fi
+if [ -n "${JARVIS_PUSH_REMOTE+x}" ]; then
+    printf '%s' "$JARVIS_PUSH_REMOTE" > "$dir/remote-env"
+else
+    rm -f "$dir/remote-env"
+fi
 if [ -f "$dir/fix" ] && [ "$JARVIS_REVIEW_FIX" = true ]; then
     mv "$dir/fix" fixed.rs
     git add fixed.rs
@@ -753,12 +762,16 @@ fn review_metadata_omits_a_remote_given_as_a_url() {
     sandbox.install();
     let repo = sandbox.repo_with_one_pushed_commit();
     sandbox.commit(&repo, "direct.rs", "fn main() {}\n");
+    let pushed = sandbox.head(&repo);
     let remote = sandbox.home.join("remote.git");
+    sandbox.git_output(&repo, &["update-ref", "refs/remotes/other/main", &pushed]);
 
     assert!(sandbox.git(&repo, &["push", remote.to_str().unwrap(), "main"]).status.success());
 
-    let kept = sandbox.kept_review_of(&sandbox.head(&repo));
+    let kept = sandbox.kept_review_of(&pushed);
     assert_eq!(read_json(&kept.join("review.json"))["remote"], Value::Null);
+    assert_eq!(sandbox.commits_the_reviewer_found(), format!("{pushed}\n"));
+    assert!(!sandbox.fake_programs_dir().join("remote-env").exists());
 }
 
 #[test]

@@ -10,6 +10,7 @@ use crate::settings::Settings;
 use crate::standards::Standards;
 use crate::ui::{message, Tone};
 use anyhow::{Context, Result};
+use std::collections::HashSet;
 use std::io::Read;
 use std::process::ExitCode;
 
@@ -105,16 +106,28 @@ fn why_unfixed(fixing: Fixing) -> String {
 }
 
 fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Option<Refusal<'a>>> {
+    let remote_name = (push.remote != push.remote_url).then_some(push.remote.as_str());
     let mut unreviewed = Vec::new();
+    let mut commits: Vec<String> = Vec::new();
+    let mut seen = HashSet::new();
     let mut some_were_refused_before = false;
     for pushed in &push.refs {
-        if pushed.deletes_the_ref() || !pushed.has_commits_the_remote_lacks(&push.remote)? {
+        if pushed.deletes_the_ref() {
+            continue;
+        }
+        let ref_commits = pushed.outgoing_commits(remote_name)?;
+        if ref_commits.is_empty() {
             continue;
         }
         if refused.holds(&push.remote_url, pushed) {
             some_were_refused_before = true;
         } else {
             unreviewed.push(pushed);
+            for commit in ref_commits {
+                if seen.insert(commit.clone()) {
+                    commits.push(commit);
+                }
+            }
         }
     }
 
@@ -125,16 +138,16 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
         return Ok(None);
     }
 
-    let mut commits: Vec<String> = Vec::new();
+    let mut pushed_tips: Vec<String> = Vec::new();
     for pushed in &unreviewed {
-        if !commits.contains(&pushed.local_sha) {
-            commits.push(pushed.local_sha.clone());
+        if !pushed_tips.contains(&pushed.local_sha) {
+            pushed_tips.push(pushed.local_sha.clone());
         }
     }
     let outgoing = Outgoing {
-        remote: push.remote.clone(),
-        remote_name: (push.remote != push.remote_url).then(|| push.remote.clone()),
+        remote_name: remote_name.map(str::to_string),
         refs: unreviewed.iter().map(|pushed| pushed.remote_ref.clone()).collect(),
+        pushed_tips,
         commits,
     };
     let asked = ask_reviewer(env, &unreviewed, &outgoing)?;

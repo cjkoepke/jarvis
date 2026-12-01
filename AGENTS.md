@@ -562,8 +562,9 @@ jarvis sets for the review:
 
 | Variable | Holds |
 | --- | --- |
-| `JARVIS_PUSH_REMOTE` | The remote being pushed to. |
-| `JARVIS_PUSH_COMMITS` | The tip of each pushed ref the remote lacks, separated by spaces. |
+| `JARVIS_PUSH_REMOTE` | The configured remote name being pushed to. Omitted for URL pushes so URL tokens never reach the reviewer. |
+| `JARVIS_PUSH_COMMITS` | The outgoing commits, separated by spaces and listed newest first within each ref. |
+| `JARVIS_PUSH_COMMIT_FILE` | For lists larger than 16 KiB, the path to the review's `commits.txt`, with one outgoing commit per line. |
 | `JARVIS_STANDARDS` | The installed standards folder, holding `core/` and `skills/`. |
 | `JARVIS_REVIEW_FIX` | `true` when the reviewer may fix what it finds and commit, `false` otherwise. |
 
@@ -610,8 +611,6 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - A kept review of Claude Code or Antigravity holds its reply and errors
   only. Neither prints anything else in a headless run, so the commands it ran
   and the ones denied are not kept.
-- A kept review is not scrubbed. A push to a URL that carries a token leaves
-  the token in `errors.log` wherever the reviewer printed the remote.
 - `repo audit` compares rules by their spelling, so it asks for the ones
   `repo init` writes even where a broader rule already allows the same. It
   does not look for what would still stop a fix: a Claude Code `deny` rule, or
