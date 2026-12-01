@@ -29,15 +29,7 @@ fn hold(standards: &Standards) -> Result<Reply> {
 }
 
 fn gates_call(input: &HookInput) -> bool {
-    if input.tool_name.as_deref() != Some("swarm") {
-        return true;
-    }
-    input
-        .tool_args
-        .as_ref()
-        .and_then(|args| args.get("action"))
-        .and_then(|action| action.as_str())
-        == Some("add")
+    input.tool_name.as_deref() != Some("swarm") || input.tool_action.as_deref() == Some("add")
 }
 
 /// Antigravity hands a hook the owner's last message itself, so its session log is not read.
