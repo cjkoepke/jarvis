@@ -482,7 +482,8 @@ agent session.
   the block taller than the redraw expects.
 - **Tests.** `tests/e2e.rs` has its own sandbox because no crate gives a
   throwaway home together with a git whose global config lives in it. Every git
-  call goes through `git()` so the real user and system config are never read.
+  call is built by `git_command()`, which `git()` runs, so the real user and
+  system config are never read.
   Every jarvis run a test starts gets a `PATH` holding only the sandbox's fake
   programs and a link to the real git, so no test can reach a real package
   manager, on a machine that has one or not. `git()` keeps the inherited

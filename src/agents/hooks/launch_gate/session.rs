@@ -119,16 +119,18 @@ mod tests {
     fn backward_scan_matches_reverse_line_order_across_chunk_boundaries() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("log.jsonl");
-        let cases = [
-            ("", vec![]),
-            ("\n", vec![""]),
-            ("single", vec!["single"]),
-            ("a\nb\n", vec!["b", "a"]),
-            ("ab\n\ncd", vec!["cd", "", "ab"]),
+        let cases: [(&[u8], Vec<&str>); 8] = [
+            (b"", vec![]),
+            (b"\n", vec![""]),
+            (b"single", vec!["single"]),
+            (b"a\nb\n", vec!["b", "a"]),
+            (b"ab\n\ncd", vec!["cd", "", "ab"]),
             (
-                "first\nsecond_longer_than_chunk\nthird\n",
+                b"first\nsecond_longer_than_chunk\nthird\n",
                 vec!["third", "second_longer_than_chunk", "first"],
             ),
+            ("é日\r\n😀\r\n".as_bytes(), vec!["😀", "é日"]),
+            (b"kept\n\xffhalf written\n", vec!["kept"]),
         ];
 
         for (contents, expected) in cases {
@@ -140,7 +142,7 @@ mod tests {
                     ControlFlow::<()>::Continue(())
                 })
                 .unwrap();
-                assert_eq!(seen, expected, "contents={contents:?} chunk_size={chunk_size}");
+                assert_eq!(seen, expected, "chunk_size={chunk_size}");
             }
         }
     }

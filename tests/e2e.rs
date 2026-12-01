@@ -22,6 +22,7 @@ echo "$1" >> "$programs/brew-runs"
 const FAKE_REVIEWER: &str = r#"#!/bin/sh
 dir="$(dirname "$0")"
 cat > "$dir/prompt"
+printf '%s' "$HOME" > "$dir/home"
 if [ -n "$JARVIS_PUSH_COMMIT_FILE" ]; then
     git log --no-walk --format=%H --stdin < "$JARVIS_PUSH_COMMIT_FILE" > "$dir/commits"
 else
@@ -222,6 +223,10 @@ impl Sandbox {
     }
 
     fn git(&self, cwd: &Path, args: &[&str]) -> Output {
+        self.git_command(cwd, args).output().unwrap()
+    }
+
+    fn git_command(&self, cwd: &Path, args: &[&str]) -> Command {
         let mut git = Command::new("git");
         git.current_dir(cwd).args(args);
         self.with_only_the_sandbox_git_config(&mut git)
@@ -229,9 +234,8 @@ impl Sandbox {
             .env("GIT_AUTHOR_NAME", "Test")
             .env("GIT_AUTHOR_EMAIL", "test@example.com")
             .env("GIT_COMMITTER_NAME", "Test")
-            .env("GIT_COMMITTER_EMAIL", "test@example.com")
-            .output()
-            .unwrap()
+            .env("GIT_COMMITTER_EMAIL", "test@example.com");
+        git
     }
 
     fn git_output(&self, cwd: &Path, args: &[&str]) -> String {
@@ -854,6 +858,24 @@ fn a_push_to_a_url_is_reviewed_without_naming_it_and_without_what_remotes_alread
 }
 
 #[test]
+fn the_reviewer_runs_in_the_installs_home_whatever_home_the_push_has() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    let another_home = sandbox.home.join("another-home");
+    fs::create_dir(&another_home).unwrap();
+
+    let mut push = sandbox.git_command(&repo, &["push", "origin", "main"]);
+    push.env("HOME", &another_home)
+        .env("GIT_CONFIG_GLOBAL", sandbox.home.join(".gitconfig"));
+
+    assert!(push.output().unwrap().status.success());
+    let reviewers_home = fs::read_to_string(sandbox.fake_programs_dir().join("home")).unwrap();
+    assert_eq!(Path::new(&reviewers_home), sandbox.home);
+}
+
+#[test]
 fn stopping_a_review_stops_the_reviewer_with_it() {
     let sandbox = Sandbox::new();
     sandbox.install();
@@ -946,6 +968,8 @@ fn your_own_standards_replace_and_extend_the_packaged_ones_and_outlast_an_uninst
 
     let cloned = sandbox.jarvis(&["clone", "skills/review", "skills/review"]);
     assert!(cloned.status.success());
+    let said = String::from_utf8([cloned.stdout, cloned.stderr].concat()).unwrap();
+    assert_eq!(said.lines().filter(|line| line.contains("skills/review")).count(), 1);
     let own_review = custom.join("skills/review/SKILL.md");
     assert_eq!(fs::read_to_string(&own_review).unwrap(), packaged_review);
     assert!(!sandbox.jarvis(&["clone", "skills/no-such-skill"]).status.success());
@@ -1043,6 +1067,19 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
         .find(|row| row["area"] == "Claude Code" && row["name"] == "hooks")
         .unwrap();
     assert_eq!(claude_hooks["status"], "fail");
+}
+
+#[test]
+fn repo_init_readies_an_agent_named_at_install_that_is_not_on_path() {
+    let sandbox = Sandbox::new();
+    let named = sandbox.jarvis(&["install", "--standards", STANDARDS, "--agents", "codex"]);
+    assert!(named.status.success());
+    let repo = sandbox.repo_with_one_pushed_commit();
+
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
+
+    let codex = fs::read_to_string(sandbox.home.join(".codex/config.toml")).unwrap();
+    assert!(codex.contains(&format!("[projects.\"{}\"]\ntrust_level = \"trusted\"\n", repo.display())));
 }
 
 #[test]

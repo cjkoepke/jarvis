@@ -192,6 +192,25 @@ mod tests {
     }
 
     #[test]
+    fn a_replaced_folder_leaves_nothing_behind_and_a_failed_swap_keeps_the_old_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("installed");
+        let staged = dir.path().join("staged");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("version"), "old").unwrap();
+        fs::create_dir(&staged).unwrap();
+        fs::write(staged.join("version"), "new").unwrap();
+
+        replace_dir(&staged, &target).unwrap();
+        assert_eq!(fs::read_to_string(target.join("version")).unwrap(), "new");
+        assert_eq!(sorted_entries(dir.path()).unwrap(), std::slice::from_ref(&target));
+
+        assert!(replace_dir(&staged, &target).is_err());
+        assert_eq!(fs::read_to_string(target.join("version")).unwrap(), "new");
+        assert_eq!(sorted_entries(dir.path()).unwrap(), std::slice::from_ref(&target));
+    }
+
+    #[test]
     fn copy_dir_rejects_symlink_loops_and_is_executable_requires_exec_bits() {
         let dir = tempfile::tempdir().unwrap();
         let source = dir.path().join("source");

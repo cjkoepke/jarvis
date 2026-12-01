@@ -138,3 +138,22 @@ fn large_commit_list(commits: &str, dir: &Path) -> Result<Option<PathBuf>> {
     fs::write(&file, commits.replace(' ', "\n") + "\n")?;
     Ok(Some(file))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_commit_list_too_long_for_a_variable_goes_to_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let few = [commit; 3].join(" ");
+        let many = [commit; 500].join(" ");
+
+        assert_eq!(large_commit_list(&few, dir.path()).unwrap(), None);
+        let file = large_commit_list(&many, dir.path()).unwrap().unwrap();
+        let listed = fs::read_to_string(file).unwrap();
+        assert_eq!(listed.lines().count(), 500);
+        assert!(listed.lines().all(|line| line == commit));
+    }
+}
