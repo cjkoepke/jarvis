@@ -298,8 +298,11 @@ agent session.
   no second header is ever added for a folder: a duplicate, or any other trust
   level, stops Codex from starting.
 - **Fixing run, Claude Code.** It drops the read-only run's `--tools` limit,
-  only where the repository is trusted with an edit rule (or global settings
-  allow editing), keeping the read-only run everywhere else.
+  only where the repository is trusted with an edit rule or the person's own
+  settings allow editing, keeping the read-only run everywhere else. A rule
+  of the person's own is written for every repository, so it only counts when
+  it names no path or one that reaches every file, and a rule that denies
+  editing every file rules the run out.
   `--safe-mode` keeps `CLAUDE.md`, skills and hooks out of the review, but
   permission settings still apply and `--permission-prompts none` denies what
   they do not allow. Claude Code denies a `git` command that follows a `cd`,
@@ -647,6 +650,9 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
   changed since it was cloned.
 - A person's own standards can replace and add pieces, not remove a packaged
   one.
+- An edit rule in the person's own Claude Code settings that names a folder
+  holding the repository does not count as allowing a fix there. Only one
+  that reaches every file does.
 - A packaged skill is written without its files' permissions, so a script it
   ships is not executable. A skill from a folder keeps them.
 - The Codex launch gate has not run inside Codex. Its matcher and the fields

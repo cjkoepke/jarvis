@@ -17,32 +17,81 @@ const FIXING_RULES: [&str; 5] = [
 
 const PERMISSIONS: &str = "permissions";
 const ALLOWED: &str = "allow";
+const DENIED: &str = "deny";
+
+const EDITING_TOOLS: [&str; 3] = ["Edit", "Write", "MultiEdit"];
+/// The paths of an edit rule that reach every file of whichever repository a session runs in.
+/// Claude Code reads empty brackets as it reads none.
+const EVERY_FILE: [&str; 8] = ["", "*", "**", "**/*", "./**", "/**", "/**/*", "//**"];
 
 pub fn fixing_requirements<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) -> Vec<Requirement<'a>> {
     vec![trust_requirement(agent, env, repo), permissions_requirement(agent, env, repo)]
 }
 
-/// Global user settings apply even without repo trust; repo settings only apply once trusted.
+/// The person's own settings apply in every repository. The repository's only apply once it is
+/// trusted.
 pub fn may_write(env: &Env, repo: &Repo) -> bool {
-    let global = env.home.join(".claude/settings.json");
-    if allowed_rules(&global).is_ok_and(|rules| allows_editing(&rules)) {
-        return true;
-    }
-    if !claude_repo_trust::is_trusted(env, repo).unwrap_or(false) {
-        return false;
-    }
-    settings_read_for(env, repo)
-        .iter()
-        .any(|file| allowed_rules(file).is_ok_and(|rules| allows_editing(&rules)))
+    let [in_the_repo, local, own] = settings_read_for(env, repo);
+    let of_the_repo = if claude_repo_trust::is_trusted(env, repo).unwrap_or(false) {
+        vec![EditRules::of(&in_the_repo), EditRules::of(&local)]
+    } else {
+        Vec::new()
+    };
+    editing_is_allowed(&EditRules::of(&own), &of_the_repo)
 }
 
-fn allows_editing(rules: &[Value]) -> bool {
-    rules.iter().filter_map(Value::as_str).any(|rule| {
-        matches!(rule, "*" | "Edit" | "Write" | "MultiEdit")
-            || rule.starts_with("Edit(")
-            || rule.starts_with("Write(")
-            || rule.starts_with("MultiEdit(")
-    })
+#[derive(PartialEq)]
+enum Reach {
+    EveryFile,
+    SomeFiles,
+}
+
+#[derive(Default)]
+struct EditRules {
+    allowed: Vec<Reach>,
+    denied: Vec<Reach>,
+}
+
+impl EditRules {
+    /// A settings file that cannot be read grants nothing and denies nothing.
+    fn of(settings_file: &Path) -> EditRules {
+        let reaches = |list| -> Vec<Reach> {
+            let rules = rules_in(settings_file, list).unwrap_or_default();
+            rules.iter().filter_map(Value::as_str).filter_map(reach_of_edit_rule).collect()
+        };
+        EditRules {
+            allowed: reaches(ALLOWED),
+            denied: reaches(DENIED),
+        }
+    }
+}
+
+/// A rule of the person's own is written for every repository, so it only counts here when it
+/// reaches every file. A rule of the repository's is about this repository whatever its path. A
+/// rule that denies every file overrides both.
+fn editing_is_allowed(own: &EditRules, of_the_repo: &[EditRules]) -> bool {
+    let denied = of_the_repo
+        .iter()
+        .chain([own])
+        .any(|rules| rules.denied.contains(&Reach::EveryFile));
+    let allowed = own.allowed.contains(&Reach::EveryFile) || of_the_repo.iter().any(|rules| !rules.allowed.is_empty());
+    allowed && !denied
+}
+
+/// How far a rule lets a tool that writes files reach. Nothing for a rule about another tool.
+fn reach_of_edit_rule(rule: &str) -> Option<Reach> {
+    if rule == "*" {
+        return Some(Reach::EveryFile);
+    }
+    let (tool, path) = match rule.split_once('(') {
+        Some((tool, path)) => (tool, Some(path.strip_suffix(')')?)),
+        None => (rule, None),
+    };
+    if !EDITING_TOOLS.contains(&tool) {
+        return None;
+    }
+    let reaches_every_file = path.is_none_or(|path| EVERY_FILE.contains(&path));
+    Some(if reaches_every_file { Reach::EveryFile } else { Reach::SomeFiles })
 }
 
 fn trust_requirement<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) -> Requirement<'a> {
@@ -71,7 +120,7 @@ fn permissions_requirement<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) 
     let permissions = subject(agent, "permissions");
     let mut allowed = Vec::new();
     for settings_file in settings_read_for(env, repo) {
-        match allowed_rules(&settings_file) {
+        match rules_in(&settings_file, ALLOWED) {
             Ok(rules) => allowed.extend(rules),
             Err(error) => return permissions.fail(format!("{error:#}; repair that file")).into(),
         }
@@ -107,10 +156,10 @@ fn settings_read_for(env: &Env, repo: &Repo) -> [PathBuf; 3] {
     ]
 }
 
-fn allowed_rules(settings_file: &Path) -> Result<Vec<Value>> {
+fn rules_in(settings_file: &Path, list: &str) -> Result<Vec<Value>> {
     let settings = json_config::read(settings_file)?;
-    let allowed = settings.get(PERMISSIONS).and_then(|permissions| permissions.get(ALLOWED));
-    Ok(allowed.and_then(Value::as_array).cloned().unwrap_or_default())
+    let rules = settings.get(PERMISSIONS).and_then(|permissions| permissions.get(list));
+    Ok(rules.and_then(Value::as_array).cloned().unwrap_or_default())
 }
 
 fn fixing_rules_missing_from(allowed: &[Value]) -> Vec<&'static str> {
@@ -132,4 +181,31 @@ fn add_fixing_rules(settings_file: &Path) -> Result<()> {
     let not_allowed = fixing_rules_missing_from(allowed);
     allowed.extend(not_allowed.into_iter().map(Value::from));
     json_config::write(settings_file, &settings)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(allowed: &[&str], denied: &[&str]) -> EditRules {
+        let reaches = |rules: &[&str]| rules.iter().filter_map(|rule| reach_of_edit_rule(rule)).collect();
+        EditRules {
+            allowed: reaches(allowed),
+            denied: reaches(denied),
+        }
+    }
+
+    #[test]
+    fn a_rule_of_the_persons_own_only_counts_when_it_reaches_every_file() {
+        let nothing = rules(&[], &[]);
+
+        assert!(editing_is_allowed(&rules(&["Edit"], &[]), &[]));
+        assert!(editing_is_allowed(&rules(&["Edit()"], &[]), &[]));
+        assert!(editing_is_allowed(&rules(&["Bash(git add *)", "Write(/**)"], &[]), &[]));
+        assert!(!editing_is_allowed(&rules(&["Edit(~/notes/**)", "Bash(sed *)"], &[]), &[]));
+        assert!(editing_is_allowed(&nothing, &[rules(&["Edit(docs/**)"], &[])]));
+        assert!(!editing_is_allowed(&rules(&["Edit"], &["Edit(/**)"]), &[]));
+        assert!(!editing_is_allowed(&rules(&[], &["Edit"]), &[rules(&["Edit(/**)"], &[])]));
+        assert!(editing_is_allowed(&rules(&["Edit"], &["Edit(secrets/**)"]), &[]));
+    }
 }
