@@ -211,11 +211,12 @@ agent session.
   means no commit. Results go to stderr, which git relays to whoever ran
   `git push`.
 - **One review per push.** A refusal is recorded in
-  `~/.jarvis/refused-pushes.json` as the remote URL and ref with the tip that
-  ref had on the remote. The next push skips its review only while the remote
-  ref still has that tip, and the record is dropped as soon as a push is let
-  through. So the pass is spent once and cannot outlive a push, even one made
-  from another clone.
+  `~/.jarvis/refused-pushes.json` keyed by a SHA-256 hash of the scrubbed
+  remote URL and ref, with the tip that ref had on the remote, so URL tokens
+  are never written to disk and the newest 100 entries bound the file. The next
+  push skips its review only while the remote ref still has that tip, and the
+  record is dropped as soon as a push is let through. So the pass is spent once
+  and cannot outlive a push, even one made from another clone.
 - **Fixing reviewer.** A pre-push hook cannot change which commits its push
   sends, so a push the reviewer fixed is refused like any other and the fix
   rides on the one unreviewed push that follows. The reviewer commits on
