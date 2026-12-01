@@ -976,6 +976,16 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     let after_the_first_init = files.map(|file| fs::read(file).unwrap());
     assert!(sandbox.jarvis_in(&repo, &["repo", "init"]).status.success());
     assert_eq!(files.map(|file| fs::read(file).unwrap()), after_the_first_init);
+
+    fs::write(sandbox.home.join(".claude/settings.json"), "{not json").unwrap();
+    let status: Value = serde_json::from_slice(&sandbox.jarvis(&["status", "--format", "json"]).stdout).unwrap();
+    let claude_hooks = status["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["area"] == "Claude Code" && row["name"] == "hooks")
+        .unwrap();
+    assert_eq!(claude_hooks["status"], "fail");
 }
 
 #[test]

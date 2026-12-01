@@ -60,8 +60,8 @@ pub struct RegisteredHook {
     pub executable: PathBuf,
 }
 
-pub fn registered(agent: &dyn Agent, env: &Env) -> Vec<RegisteredHook> {
-    let config = json_config::read(&agent.hooks_file(env)).unwrap_or_default();
+pub fn registered(agent: &dyn Agent, env: &Env) -> Result<Vec<RegisteredHook>> {
+    let config = json_config::read(&agent.hooks_file(env))?;
     let tables: Vec<&Config> = tables_in(agent.hook_convention(), &config)
         .into_iter()
         .filter_map(|table| config.get(&table)?.as_object())
@@ -87,7 +87,7 @@ pub fn registered(agent: &dyn Agent, env: &Env) -> Vec<RegisteredHook> {
             }
         }
     }
-    registered
+    Ok(registered)
 }
 
 /// Whether the person switched the jarvis hooks off in the hooks file itself, which Antigravity

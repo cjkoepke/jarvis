@@ -9,7 +9,7 @@ const HOW_TO_APPROVE: &str = "open Codex, run /hooks and approve the jarvis hook
 const HOW_TO_ENABLE: &str = "open Codex, run /hooks and switch the jarvis hooks back on";
 
 pub fn approval(agent: &dyn Agent, env: &Env) -> Approval {
-    let hooks = file::registered(agent, env);
+    let hooks = file::registered(agent, env).unwrap_or_default();
     let states = hook_states(env).unwrap_or_default();
     let hooks_file = agent.hooks_file(env);
     let state_of = |hook: &RegisteredHook| states.get(&state_key(&hooks_file, hook));
