@@ -927,11 +927,13 @@ fn your_own_standards_replace_and_extend_the_packaged_ones_and_outlast_an_uninst
 #[test]
 fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_setting_alone() {
     let sandbox = Sandbox::new();
+    sandbox.write_program("codex", "#!/bin/sh\n");
     sandbox.install();
     let repo = sandbox.repo_with_one_pushed_commit();
     let repo_folder = repo.to_str().unwrap();
     let claude_trust = sandbox.home.join(".claude.json");
     let codex_config = sandbox.home.join(".codex/config.toml");
+    let antigravity_settings = sandbox.home.join(".gemini/antigravity-cli/settings.json");
     let repo_settings = repo.join(".claude/settings.json");
     let codex_config_before = "# mine\n[projects.\"/elsewhere\"]\ntrust_level = \"untrusted\"\n";
     fs::create_dir_all(repo_settings.parent().unwrap()).unwrap();
@@ -954,6 +956,7 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     assert_eq!(files.map(|file| fs::read(file).unwrap()), before_init);
     assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     assert!(sandbox.jarvis_in(&repo, &["repo", "audit"]).status.success());
+    assert!(!antigravity_settings.exists());
 
     let trust = read_json(&claude_trust);
     assert_eq!(trust["numStartups"], 3);

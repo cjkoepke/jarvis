@@ -99,7 +99,8 @@ agent session.
 - **`settings`** opens a keyboard-driven screen for the machine's defaults and
   saves each change as it is made.
 - **`repo init`** readies the checkout it is run in for a fixing reviewer. For
-  each installed agent, and for the reviewer when it is not one of them, it
+  each installed agent (filtered to those on `PATH` when `--agents` was not
+  explicitly named), and for the reviewer when it is not one of them, it
   records that the repository is trusted. For Claude Code it also adds the
   [permission rules](#letting-the-reviewer-fix) to the repository's
   `.claude/settings.json`. Where an agent does not trust the repository yet,
