@@ -44,8 +44,10 @@ impl Screen {
         Ok(screen)
     }
 
+    /// A pseudo-terminal nobody gave a size reports no rows, which says nothing about its height.
     pub fn height(&self) -> Option<usize> {
-        terminal::size().ok().map(|(_, rows)| usize::from(rows))
+        let (_, rows) = terminal::size().ok()?;
+        (rows > 0).then_some(usize::from(rows))
     }
 
     pub fn draw(&mut self, lines: &[String]) -> Result<()> {

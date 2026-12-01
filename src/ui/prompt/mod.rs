@@ -64,14 +64,19 @@ struct ListFrame<'a> {
     help: &'a str,
 }
 
+/// The fewest lines that show a row together with what is hidden above and below it.
+const ROW_WITH_BOTH_MARKERS: usize = 3;
+
 impl ListFrame<'_> {
+    /// The heading and the help only come with room for the whole list, or for a row and both
+    /// markers, so a list under them always says when it holds more.
     fn lines(&self, rows: Vec<String>, cursor: usize, height: Option<usize>) -> Vec<String> {
         let available = height.unwrap_or(usize::MAX).saturating_sub(1).max(1);
-        let mut lines = Vec::new();
-        let mut help = Vec::new();
-        if available >= 6 {
-            lines = heading(self.title, self.subtitle);
-            help = footer(self.help);
+        let mut lines = heading(self.title, self.subtitle);
+        let mut help = footer(self.help);
+        if available < lines.len() + help.len() + rows.len().min(ROW_WITH_BOTH_MARKERS) {
+            lines.clear();
+            help.clear();
         }
         let budget = available - lines.len() - help.len();
         lines.extend(windowed_rows(rows, cursor, budget));
@@ -81,26 +86,38 @@ impl ListFrame<'_> {
 }
 
 fn windowed_rows(rendered: Vec<String>, cursor: usize, budget: usize) -> Vec<String> {
-    if rendered.len() <= budget {
+    let total = rendered.len();
+    if total <= budget {
         return rendered;
     }
-    if budget <= 2 {
-        let window = visible_window(rendered.len(), cursor, budget);
-        return rendered.into_iter().skip(window.start).take(window.len()).collect();
-    }
-    let max_rows = budget - 2;
-    let window = visible_window(rendered.len(), cursor, max_rows);
+    let has_room_for_markers = budget >= ROW_WITH_BOTH_MARKERS;
+    let window = if has_room_for_markers {
+        window_beside_its_markers(total, cursor, budget)
+    } else {
+        visible_window(total, cursor, budget)
+    };
     let above = window.start;
-    let below = rendered.len() - window.end;
-    let mut lines = Vec::with_capacity(max_rows + 2);
-    if above > 0 {
+    let below = total - window.end;
+    let mut lines = Vec::with_capacity(budget);
+    if has_room_for_markers && above > 0 {
         lines.push(Tone::Muted.paint(&format!("  ↑ {above} more")));
     }
     lines.extend(rendered.into_iter().skip(window.start).take(window.len()));
-    if below > 0 {
+    if has_room_for_markers && below > 0 {
         lines.push(Tone::Muted.paint(&format!("  ↓ {below} more")));
     }
     lines
+}
+
+/// The rows shown of a list longer than `budget`: a marker takes a line on each side that
+/// hides rows.
+fn window_beside_its_markers(total: usize, cursor: usize, budget: usize) -> Range<usize> {
+    let with_one_marker = visible_window(total, cursor, budget - 1);
+    let hides_rows_on_both_sides = with_one_marker.start > 0 && with_one_marker.end < total;
+    if hides_rows_on_both_sides {
+        return visible_window(total, cursor, budget - 2);
+    }
+    with_one_marker
 }
 
 fn visible_window(total: usize, cursor: usize, max_rows: usize) -> Range<usize> {
@@ -125,10 +142,12 @@ mod tests {
             help: "",
         };
         for height in 1usize..12 {
-            let rows = (0..20).map(|index| index.to_string()).collect();
-            let lines = frame.lines(rows, 10, Some(height));
-            assert!(lines.len() <= height.saturating_sub(1).max(1));
-            assert!(lines.iter().any(|line| line == "10"));
+            for cursor in 0usize..20 {
+                let rows = (0..20).map(|index| index.to_string()).collect();
+                let lines = frame.lines(rows, cursor, Some(height));
+                assert!(lines.len() <= height.saturating_sub(1).max(1));
+                assert!(lines.iter().any(|line| *line == cursor.to_string()));
+            }
         }
     }
 
