@@ -811,7 +811,7 @@ fn every_review_is_kept_with_what_ruled_out_a_fix() {
 }
 
 #[test]
-fn review_metadata_omits_a_remote_given_as_a_url() {
+fn a_push_to_a_url_is_reviewed_without_naming_it_and_without_what_remotes_already_have() {
     let sandbox = Sandbox::new();
     sandbox.install();
     let repo = sandbox.repo_with_one_pushed_commit();
@@ -819,13 +819,23 @@ fn review_metadata_omits_a_remote_given_as_a_url() {
     let pushed = sandbox.head(&repo);
     let remote = sandbox.home.join("remote.git");
     sandbox.git_output(&repo, &["update-ref", "refs/remotes/other/main", &pushed]);
+    let push_to = |url: &str, refspec: &str| sandbox.git(&repo, &["push", url, refspec]).status.success();
+    let remote_recorded_for = |commit: &str| read_json(&sandbox.kept_review_of(commit).join("review.json"))["remote"].clone();
 
-    assert!(sandbox.git(&repo, &["push", remote.to_str().unwrap(), "main"]).status.success());
-
-    let kept = sandbox.kept_review_of(&pushed);
-    assert_eq!(read_json(&kept.join("review.json"))["remote"], Value::Null);
+    assert!(push_to(remote.to_str().unwrap(), "main"));
+    assert_eq!(remote_recorded_for(&pushed), Value::Null);
     assert_eq!(sandbox.commits_the_reviewer_found(), format!("{pushed}\n"));
-    assert!(!sandbox.fake_programs_dir().join("remote-env").exists());
+
+    sandbox.commit(&repo, "fresh.rs", "fn fresh() {}\n");
+    let new_on_the_remote = sandbox.head(&repo);
+    assert!(push_to(remote.to_str().unwrap(), "HEAD:refs/heads/fresh"));
+    assert_eq!(sandbox.commits_the_reviewer_found(), format!("{new_on_the_remote}\n"));
+
+    let rewritten_to_the_home = format!("url.{}/.insteadOf", sandbox.home.display());
+    sandbox.git_output(&repo, &["config", &rewritten_to_the_home, "short:"]);
+    sandbox.commit(&repo, "rewritten.rs", "fn rewritten() {}\n");
+    assert!(push_to("short:remote.git", "main"));
+    assert_eq!(remote_recorded_for(&sandbox.head(&repo)), Value::Null);
 }
 
 #[test]

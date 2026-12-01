@@ -1,5 +1,5 @@
 use crate::git::outgoing::{Outgoing, PushedRef};
-use crate::git::repo::Repo;
+use crate::git::{self, repo::Repo};
 use crate::paths::Env;
 use crate::review::fixes::{self, Fixing};
 use crate::review::refused::RefusedPushes;
@@ -82,6 +82,13 @@ impl Push {
             refs: refs_being_pushed.lines().filter_map(PushedRef::parse).collect(),
         })
     }
+
+    /// Git hands a hook a URL in place of a name for a push to a URL, and the URL as it was typed
+    /// where `insteadOf` rewrote it. So only a name git has a remote for is one.
+    fn remote_name(&self) -> Option<&str> {
+        let configured = git::run(&["remote"]).ok()?;
+        configured.lines().any(|name| name == self.remote).then_some(self.remote.as_str())
+    }
 }
 
 fn review_skipped(error: &anyhow::Error) {
@@ -106,7 +113,7 @@ fn why_unfixed(fixing: Fixing) -> String {
 }
 
 fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Option<Refusal<'a>>> {
-    let remote_name = (push.remote != push.remote_url).then_some(push.remote.as_str());
+    let remote_name = push.remote_name();
     let mut unreviewed = Vec::new();
     let mut commits: Vec<String> = Vec::new();
     let mut seen = HashSet::new();

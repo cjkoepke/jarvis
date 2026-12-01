@@ -26,13 +26,18 @@ impl PushedRef {
         is_no_commit(&self.local_sha)
     }
 
+    /// The commits this ref sends that the remote lacks, newest first. A ref that is new on a
+    /// remote given as a URL names nothing that remote has, so every remote's refs stand in.
     pub fn outgoing_commits(&self, remote_name: Option<&str>) -> Result<Vec<String>> {
-        let remote_exclusion = remote_name.map(|name| format!("--remotes={name}"));
-        let mut args = vec!["rev-list", self.local_sha.as_str(), "--not"];
-        args.extend(remote_exclusion.as_deref());
+        let mut on_the_remote: Vec<String> = remote_name.map(|name| format!("--remotes={name}")).into_iter().collect();
         if !is_no_commit(&self.remote_sha) && commit_exists(&self.remote_sha) {
-            args.push(self.remote_sha.as_str());
+            on_the_remote.push(self.remote_sha.clone());
         }
+        if on_the_remote.is_empty() {
+            on_the_remote.push("--remotes".to_string());
+        }
+        let mut args = vec!["rev-list", self.local_sha.as_str(), "--not"];
+        args.extend(on_the_remote.iter().map(String::as_str));
         let commits = git::run(&args)?;
         Ok(commits.lines().filter(|line| !line.is_empty()).map(str::to_string).collect())
     }

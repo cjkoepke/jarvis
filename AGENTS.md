@@ -215,6 +215,14 @@ agent session.
   `~/.jarvis/refused-pushes.json` keyed by a SHA-256 hash of the scrubbed
   remote URL and ref, with the tip that ref had on the remote, so URL tokens
   are never written to disk and the newest 100 entries bound the file. The next
+- **Outgoing commits.** jarvis lists them itself, with `git rev-list` from
+  each pushed tip, leaving out what the named remote's refs hold and the
+  commit git says the remote ref is at, when that commit is here. A ref that
+  is new on a remote given as a URL has neither, so every remote's refs stand
+  in: without them the whole history would be up for review. Git hands the
+  hook a URL in place of a name for a push to a URL, and the URL as it was
+  typed where `insteadOf` rewrote it, so a name only counts when `git remote`
+  lists it.
   push skips its review only while the remote ref still has that tip, and the
   record is dropped as soon as a push is let through. So the pass is spent once
   and cannot outlive a push, even one made from another clone.
