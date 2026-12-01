@@ -151,10 +151,17 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
         commits,
     };
     let asked = ask_reviewer(env, &unreviewed, &outgoing)?;
+    if asked.fixing.is_allowed() && fixes::has_uncommitted_edits().unwrap_or(false) {
+        message::review_verdict(
+            Tone::Caution,
+            "the reviewer left uncommitted edits in the working tree; check them with `git status`.",
+        );
+    }
     let next_step = match asked.verdict {
         Ok(Verdict::Pass) => return Ok(None),
-        Ok(Verdict::Fail) => format!("{} {PUSHER_FIXES}", why_unfixed(asked.fixing)),
-        Ok(Verdict::Fixed) => next_step_after_fixes(&outgoing)?,
+        Ok(Verdict::Fail) => next_step_after_failure(asked.fixing, &outgoing)?,
+        Ok(Verdict::Fixed) if asked.fixing.is_allowed() => next_step_after_fixes(&outgoing)?,
+        Ok(Verdict::Fixed) => format!("{} {PUSHER_FIXES}", why_unfixed(asked.fixing)),
         Err(error) => {
             review_skipped(&error);
             review_kept(&asked.transcript);
@@ -166,6 +173,23 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
         next_step,
         transcript: asked.transcript,
     }))
+}
+
+fn next_step_after_failure(fixing: Fixing, outgoing: &Outgoing) -> Result<String> {
+    if fixing.is_allowed() {
+        let added = fixes::commits_on_top_of(outgoing)?;
+        if added > 0 {
+            let commits = if added == 1 {
+                "1 commit".to_string()
+            } else {
+                format!("{added} commits")
+            };
+            return Ok(format!(
+                "The reviewer fixed some findings in {commits} and left the rest unfixed. Fix the remaining findings above, commit, and push again."
+            ));
+        }
+    }
+    Ok(format!("{} {PUSHER_FIXES}", why_unfixed(fixing)))
 }
 
 fn next_step_after_fixes(outgoing: &Outgoing) -> Result<String> {

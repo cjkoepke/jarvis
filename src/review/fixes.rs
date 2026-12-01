@@ -33,8 +33,7 @@ impl Fixing {
         if !moves_with_head(pushed) {
             return Ok(Fixing::RefNotCheckedOut);
         }
-        let uncommitted_edits = git::run(&["status", "--porcelain", "--untracked-files=no"])?;
-        if !uncommitted_edits.is_empty() {
+        if has_uncommitted_edits()? {
             return Ok(Fixing::UncommittedEdits);
         }
         if !agent_may_write {
@@ -46,6 +45,10 @@ impl Fixing {
     pub fn is_allowed(self) -> bool {
         self == Fixing::Allowed
     }
+}
+
+pub fn has_uncommitted_edits() -> Result<bool> {
+    Ok(!git::run(&["status", "--porcelain", "--untracked-files=no"])?.is_empty())
 }
 
 fn moves_with_head(pushed: &PushedRef) -> bool {

@@ -711,6 +711,31 @@ fn a_reviewer_allowed_to_fix_commits_on_top_and_the_next_push_sends_its_fix() {
 }
 
 #[test]
+fn partial_fixes_refuse_the_push_and_an_interrupted_reviewer_allows_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
+
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    let reviewed = sandbox.head(&repo);
+    sandbox.reviewer_commits_a_fix();
+    sandbox.reviewer_replies("commit message unfixable\nVERDICT: FAIL");
+    let partial = sandbox.push(&repo);
+    assert!(!partial.status.success());
+    assert_eq!(sandbox.git_output(&repo, &["rev-parse", "HEAD^"]), reviewed);
+    assert!(sandbox.push(&repo).status.success());
+    assert_eq!(sandbox.remote_head(&repo), sandbox.head(&repo));
+
+    sandbox.write_program("claude", "#!/bin/sh\necho dirty >> README.md\nexit 1\n");
+    sandbox.commit(&repo, "more.rs", "fn more() {}\n");
+    let interrupted = sandbox.push(&repo);
+    assert!(interrupted.status.success());
+    assert_eq!(sandbox.git_output(&repo, &["diff", "--name-only"]), "README.md");
+}
+
+#[test]
 fn a_reviewer_does_not_fix_a_push_of_refs_its_commits_would_not_follow() {
     let sandbox = Sandbox::new();
     sandbox.install();
