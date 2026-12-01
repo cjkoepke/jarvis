@@ -572,7 +572,9 @@ jarvis sets for the review:
 | `JARVIS_REVIEWING` | `1` during a headless pre-push review, so jarvis's own hooks return without injecting the core a second time or gating tools. |
 
 The review skill must ask for a last line of `VERDICT: PASS`, `VERDICT: FIXED`
-or `VERDICT: FAIL`. jarvis reads only that line.
+or `VERDICT: FAIL`. jarvis reads only that line. `VERDICT: FAIL` or
+`VERDICT: FIXED` anywhere on it refuses the push, so wording around a verdict
+never lets a refused push out, and `VERDICT: PASS` has to stand alone.
 
 ## Source layout
 
