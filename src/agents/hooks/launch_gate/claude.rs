@@ -22,7 +22,14 @@ AskUserQuestion which tier to use, one option per tier, each label starting with
 const QUESTION_OPTIONS: std::ops::RangeInclusive<usize> = 2..=4;
 
 fn hold(standards: &Standards) -> Result<Reply> {
-    super::hold(standards, &Asking { instruction, owners_pick })
+    super::hold(
+        standards,
+        &Asking {
+            instruction,
+            owners_pick,
+            gates_call: super::always,
+        },
+    )
 }
 
 fn owners_pick(input: &HookInput, tiers: &[Tier]) -> Result<Pick> {

@@ -6,12 +6,13 @@ use crate::agents::hooks::{HookInput, Provider, Reply, Trigger};
 use crate::standards::Standards;
 use anyhow::Result;
 
-/// `run_workflow` runs a script that starts agents. Antigravity matches a tool's whole name.
+/// `run_workflow` runs a script that starts agents, and `swarm` adds workers when `action` is
+/// `add`. Antigravity matches a tool's whole name.
 pub const PROVIDER: Provider = Provider {
     agent: &Antigravity,
     triggers: &[Trigger {
         event: "PreToolUse",
-        matcher: Some("invoke_subagent|run_workflow"),
+        matcher: Some("invoke_subagent|run_workflow|swarm"),
     }],
     reply: hold,
 };
@@ -22,8 +23,21 @@ fn hold(standards: &Standards) -> Result<Reply> {
         &Asking {
             instruction: super::ask_for_a_typed_tier,
             owners_pick,
+            gates_call,
         },
     )
+}
+
+fn gates_call(input: &HookInput) -> bool {
+    if input.tool_name.as_deref() != Some("swarm") {
+        return true;
+    }
+    input
+        .tool_args
+        .as_ref()
+        .and_then(|args| args.get("action"))
+        .and_then(|action| action.as_str())
+        == Some("add")
 }
 
 /// Antigravity hands a hook the owner's last message itself, so its session log is not read.

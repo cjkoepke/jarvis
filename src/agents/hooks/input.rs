@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use serde::Deserialize;
+use serde_json::Value;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
@@ -11,18 +12,30 @@ pub struct HookInput {
     /// What the owner last typed in the conversation, from an agent that says so. It is empty
     /// where nobody has typed, as in a subagent.
     pub owners_last_message: Option<String>,
+    pub tool_name: Option<String>,
+    pub tool_args: Option<Value>,
 }
 
 /// What jarvis reads of the JSON an agent writes to a hook's stdin. Claude Code and Codex name
 /// their fields alike (https://code.claude.com/docs/en/hooks, https://learn.chatgpt.com/docs/hooks).
-/// Antigravity writes its own in camelCase, and is the one that sends `lastUserInput`
-/// (https://antigravity.google/docs/hooks).
+/// Antigravity writes its own in camelCase, and is the one that sends `lastUserInput` and
+/// `toolCall` (https://antigravity.google/docs/hooks).
 #[derive(Deserialize)]
 struct Payload {
     transcript_path: Option<PathBuf>,
     agent_id: Option<String>,
     #[serde(rename = "lastUserInput")]
     last_user_input: Option<String>,
+    tool_name: Option<String>,
+    tool_input: Option<Value>,
+    #[serde(rename = "toolCall")]
+    tool_call: Option<ToolCall>,
+}
+
+#[derive(Deserialize)]
+struct ToolCall {
+    name: Option<String>,
+    args: Option<Value>,
 }
 
 impl HookInput {
@@ -31,10 +44,13 @@ impl HookInput {
         let mut payload = String::new();
         io::stdin().read_to_string(&mut payload).context("reading the agent's hook input")?;
         let payload: Payload = serde_json::from_str(&payload).context("reading the agent's hook input")?;
+        let (call_name, call_args) = payload.tool_call.map_or((None, None), |call| (call.name, call.args));
         Ok(HookInput {
             transcript: payload.transcript_path,
             from_subagent: payload.agent_id.is_some(),
             owners_last_message: payload.last_user_input,
+            tool_name: payload.tool_name.or(call_name),
+            tool_args: payload.tool_input.or(call_args),
         })
     }
 }

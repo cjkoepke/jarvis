@@ -180,14 +180,14 @@ agent session.
   `item_completed` event holding a `UserMessage`, and the first
   `session_meta` line says where the session came from: `exec` and a
   subagent have no owner. (https://learn.chatgpt.com/docs/hooks)
-- **Tier pick, Antigravity.** The hook is on `invoke_subagent` and
-  `run_workflow`, which runs a script that starts agents. A matcher has to
-  match a tool's whole name. The owner picks by typing. Antigravity hands
-  every hook the owner's last message as `lastUserInput`, so the pick is read
-  from there and no session log is opened. A subagent is a conversation of
-  its own that other agents write to as system messages, so its
-  `lastUserInput` is empty and its calls go through.
-  (https://antigravity.google/docs/hooks)
+- **Tier pick, Antigravity.** The hook is on `invoke_subagent`,
+  `run_workflow` (which runs a script that starts agents), and `swarm` (only
+  when `toolCall.args.action` is `"add"`). A matcher has to match a tool's
+  whole name. The owner picks by typing. Antigravity hands every hook the
+  owner's last message as `lastUserInput`, so the pick is read from there and
+  no session log is opened. A subagent is a conversation of its own that other
+  agents write to as system messages, so its `lastUserInput` is empty and its
+  calls go through. (https://antigravity.google/docs/hooks)
 - **Core cap.** Claude Code drops hook context longer than 10,000 characters
   (https://code.claude.com/docs/en/hooks). The cap is 6,000 because a core
   that long stops being followed.
@@ -635,9 +635,6 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - Antigravity records the prompt of a headless `agy` run like a message the
   owner typed, so the gate holds back that run's agents as well, unless the
   prompt picks a tier.
-- A swarm the owner starts in Antigravity with `/swarm` adds its workers
-  without a pick. One `swarm` tool adds them and keeps the swarm going, and a
-  matcher only sees the tool's name.
 - jarvis has only run inside Antigravity's CLI, `agy` 1.5.20. Its app and IDE
   read the same hooks file and skills folder.
 - Antigravity has no flag that keeps a person's own rules, skills and hooks out

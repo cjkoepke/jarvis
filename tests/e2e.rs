@@ -443,19 +443,35 @@ fn antigravity_holds_back_agents_until_the_owners_last_message_picks_a_tier() {
     sandbox.install_tiers();
     let gate = &read_json(&sandbox.home.join(".gemini/config/hooks.json"))["jarvis"]["PreToolUse"][0];
     let gated_tools: Vec<&str> = gate["matcher"].as_str().unwrap().split('|').collect();
-    assert!(gated_tools.contains(&"invoke_subagent") && gated_tools.contains(&"run_workflow"));
-    let answer_after = |last_message: &str| {
-        let input = json!({ "hookEventName": "PreToolUse", "lastUserInput": last_message });
+    assert!(gated_tools.contains(&"invoke_subagent") && gated_tools.contains(&"run_workflow") && gated_tools.contains(&"swarm"));
+    let answer_for = |input: Value| {
         let reply = sandbox.run_hook(gate["hooks"][0]["command"].as_str().unwrap(), &input);
         assert!(reply.status.success());
         String::from_utf8(reply.stdout).unwrap()
     };
+    let answer_after = |last_message: &str| answer_for(json!({ "hookEventName": "PreToolUse", "lastUserInput": last_message }));
 
     let refusal: Value = serde_json::from_str(&answer_after("research this with a few agents")).unwrap();
     assert_eq!(refusal["decision"], "deny");
     assert!(TIERS.iter().all(|tier| refusal["reason"].as_str().unwrap().contains(tier)));
     assert_eq!(answer_after("Lavish (Swarm)"), "");
     assert_eq!(answer_after(""), "", "a subagent, which no owner has written to");
+
+    assert_eq!(
+        answer_for(json!({
+            "hookEventName": "PreToolUse",
+            "lastUserInput": "check the swarm",
+            "toolCall": { "name": "swarm", "args": { "action": "status" } }
+        })),
+        ""
+    );
+    let swarm_add: Value = serde_json::from_str(&answer_for(json!({
+        "hookEventName": "PreToolUse",
+        "lastUserInput": "spin up workers",
+        "toolCall": { "name": "swarm", "args": { "action": "add" } }
+    })))
+    .unwrap();
+    assert_eq!(swarm_add["decision"], "deny");
 }
 
 #[test]
