@@ -433,7 +433,10 @@ agent session.
   it as it is, and `install` and `status` say when it has the jarvis hooks
   switched off.
 - **Skills.** Only skill folders carrying a `.jarvis` file are replaced or
-  removed, which keeps a person's own skill with the same name safe.
+  removed, which keeps a person's own skill with the same name safe. A skill
+  is put together beside the others before it takes its place, with its
+  `.jarvis` file written first, so an install cut short leaves a folder the
+  next install or uninstall removes.
   Antigravity's go to `~/.gemini/config/skills`, the one folder its CLI, app
   and IDE all read. Its CLI reads Codex's `~/.agents/skills` too, and takes
   the copy under `~/.gemini` where both hold a skill

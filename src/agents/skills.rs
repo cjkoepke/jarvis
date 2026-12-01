@@ -27,11 +27,11 @@ pub fn install(agent: &dyn Agent, env: &Env, standards: &Standards) -> Result<Ve
             .prefix(".jarvis-skill-")
             .tempdir_in(&skills_dir)
             .with_context(|| format!("staging skill `{}`", skill.name))?;
-        copy_dir(&skill.dir, staged.path())?;
         fs::write(
             staged.path().join(INSTALLED_BY_JARVIS),
             "Installed by jarvis. Changes here are overwritten by `jarvis install`.\n",
         )?;
+        copy_dir(&skill.dir, staged.path())?;
         replace_dir(staged.path(), &destination)?;
         let _ = staged.keep();
     }
