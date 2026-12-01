@@ -15,6 +15,9 @@ const FIXING_RULES: [&str; 5] = [
     "Bash(git restore *)",
 ];
 
+/// Rules an earlier `repo init` wrote that no review needs any more.
+const RETIRED_RULES: [&str; 1] = ["Bash(sed *)"];
+
 const PERMISSIONS: &str = "permissions";
 const ALLOWED: &str = "allow";
 const DENIED: &str = "deny";
@@ -25,7 +28,9 @@ const EDITING_TOOLS: [&str; 3] = ["Edit", "Write", "MultiEdit"];
 const EVERY_FILE: [&str; 8] = ["", "*", "**", "**/*", "./**", "/**", "/**/*", "//**"];
 
 pub fn fixing_requirements<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) -> Vec<Requirement<'a>> {
-    vec![trust_requirement(agent, env, repo), permissions_requirement(agent, env, repo)]
+    let mut requirements = vec![trust_requirement(agent, env, repo), permissions_requirement(agent, env, repo)];
+    requirements.extend(retired_rules_requirement(agent, repo));
+    requirements
 }
 
 /// The person's own settings apply in every repository. The repository's only apply once it is
@@ -144,6 +149,31 @@ fn permissions_requirement<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) 
         })
 }
 
+/// A rule jarvis once wrote stays until the person agrees to drop it: nothing tells it from one
+/// they added themselves.
+fn retired_rules_requirement<'a>(agent: &dyn Agent, repo: &'a Repo) -> Option<Requirement<'a>> {
+    let settings_file = repo_settings(repo);
+    let allowed = rules_in(&settings_file, ALLOWED).ok()?;
+    let left_over: Vec<&str> = RETIRED_RULES
+        .into_iter()
+        .filter(|rule| allowed.iter().any(|allowed| allowed == rule))
+        .collect();
+    if left_over.is_empty() {
+        return None;
+    }
+    let rules = left_over.join(", ");
+    let check = subject(agent, "retired rules").warn(format!(
+        "{rules} in {} came from an earlier `jarvis repo init` and no review needs it; `jarvis repo audit` offers to remove it",
+        settings_file.display()
+    ));
+    Some(check.remedied_by(Remedy {
+        subject: agent.id(),
+        summary: format!("{rules} removed from {}", settings_file.display()),
+        grants_trust: false,
+        change: Box::new(move || remove_retired_rules(&settings_file)),
+    }))
+}
+
 fn repo_settings(repo: &Repo) -> PathBuf {
     repo.root.join(".claude/settings.json")
 }
@@ -183,6 +213,15 @@ fn add_fixing_rules(settings_file: &Path) -> Result<()> {
     json_config::write(settings_file, &settings)
 }
 
+fn remove_retired_rules(settings_file: &Path) -> Result<()> {
+    let mut settings = json_config::read(settings_file)?;
+    let allowed = settings.get_mut(PERMISSIONS).and_then(|permissions| permissions.get_mut(ALLOWED));
+    if let Some(allowed) = allowed.and_then(Value::as_array_mut) {
+        allowed.retain(|rule| !RETIRED_RULES.iter().any(|retired| rule == retired));
+    }
+    json_config::write(settings_file, &settings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,6 +232,26 @@ mod tests {
             allowed: reaches(allowed),
             denied: reaches(denied),
         }
+    }
+
+    #[test]
+    fn a_retired_rule_is_only_reported_until_its_remedy_removes_it_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repo {
+            root: dir.path().to_path_buf(),
+            git_dirs: Vec::new(),
+            signs_commits: false,
+        };
+        let settings_file = repo_settings(&repo);
+        std::fs::create_dir_all(settings_file.parent().unwrap()).unwrap();
+        std::fs::write(&settings_file, r#"{"permissions":{"allow":["Bash(ls *)","Bash(sed *)"]}}"#).unwrap();
+
+        let reported = retired_rules_requirement(&crate::agents::claude::Claude, &repo).unwrap();
+        assert!(reported.check.status == crate::check::Status::Warn);
+        reported.remedy.unwrap().apply().unwrap();
+
+        assert_eq!(rules_in(&settings_file, ALLOWED).unwrap(), [json!("Bash(ls *)")]);
+        assert!(retired_rules_requirement(&crate::agents::claude::Claude, &repo).is_none());
     }
 
     #[test]

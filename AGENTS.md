@@ -545,6 +545,10 @@ Codex and Antigravity only need the repository trusted. For Antigravity that
 trust is all a repository can say, so a fixing review there gets the rules to
 edit and commit from jarvis, for that run only.
 
+An earlier `repo init` also wrote `Bash(sed *)`, which no review needs. Where
+a repository still holds it, `repo audit` warns and offers to remove it,
+unticked: nothing tells that rule from one the person added themselves.
+
 `jarvis repo init` sets all of this up for the repository it is run in, and
 `jarvis repo audit` shows what is missing. Claude Code reads the rules from the
 checkout the push comes from, so other worktrees only get them once
