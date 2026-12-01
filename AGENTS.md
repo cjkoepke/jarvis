@@ -584,7 +584,6 @@ jarvis sets for the review:
 
 | Variable | Holds |
 | --- | --- |
-| `JARVIS_PUSH_REMOTE` | The configured remote name being pushed to. Omitted for URL pushes so URL tokens never reach the reviewer. |
 | `JARVIS_PUSH_COMMITS` | The outgoing commits, separated by spaces and listed newest first within each ref. |
 | `JARVIS_PUSH_COMMIT_FILE` | For lists larger than 16 KiB, the path to the review's `commits.txt`, with one outgoing commit per line. |
 | `JARVIS_STANDARDS` | The installed standards folder, holding `core/` and `skills/`. |

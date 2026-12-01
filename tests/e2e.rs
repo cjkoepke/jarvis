@@ -27,11 +27,6 @@ if [ -n "$JARVIS_PUSH_COMMIT_FILE" ]; then
 else
     git log --no-walk --format=%H $JARVIS_PUSH_COMMITS > "$dir/commits"
 fi
-if [ -n "${JARVIS_PUSH_REMOTE+x}" ]; then
-    printf '%s' "$JARVIS_PUSH_REMOTE" > "$dir/remote-env"
-else
-    rm -f "$dir/remote-env"
-fi
 if [ -f "$dir/fix" ] && [ "$JARVIS_REVIEW_FIX" = true ]; then
     mv "$dir/fix" fixed.rs
     git add fixed.rs

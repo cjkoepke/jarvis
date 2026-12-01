@@ -17,7 +17,6 @@ const TIME_LIMIT: Duration = Duration::from_secs(600);
 
 const REVIEW_SKILL: &str = "review";
 const STANDARDS_VARIABLE: &str = "JARVIS_STANDARDS";
-const REMOTE_VARIABLE: &str = "JARVIS_PUSH_REMOTE";
 const COMMITS_VARIABLE: &str = "JARVIS_PUSH_COMMITS";
 const COMMIT_FILE_VARIABLE: &str = "JARVIS_PUSH_COMMIT_FILE";
 const FIX_VARIABLE: &str = "JARVIS_REVIEW_FIX";
@@ -116,11 +115,6 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
         command.env_remove(COMMITS_VARIABLE).env(COMMIT_FILE_VARIABLE, file);
     } else {
         command.env(COMMITS_VARIABLE, commits).env_remove(COMMIT_FILE_VARIABLE);
-    }
-    if let Some(remote_name) = &outgoing.remote_name {
-        command.env(REMOTE_VARIABLE, remote_name);
-    } else {
-        command.env_remove(REMOTE_VARIABLE);
     }
     let mut child = process::spawn(&mut command).with_context(|| format!("starting {}", agent.display_name()))?;
 
