@@ -223,6 +223,16 @@ agent session.
   hook a URL in place of a name for a push to a URL, and the URL as it was
   typed where `insteadOf` rewrote it, so a name only counts when `git remote`
   lists it.
+- **The reviewer's process group.** A reviewer starts programs of its own,
+  and a time limit only ends them when the whole group is killed, so the
+  reviewer runs in a group of its own. Ctrl-C and a closed terminal only
+  reach the group git is in. So while a child runs, jarvis catches the
+  signals that stop it, kills the child's group and then ends the way the
+  signal would have ended it.
+- **One review per push.** A refusal is recorded in
+  `~/.jarvis/refused-pushes.json` keyed by a SHA-256 hash of the scrubbed
+  remote URL and ref, with the tip that ref had on the remote, so URL tokens
+  are never written to disk and the newest 100 entries bound the file. The next
   push skips its review only while the remote ref still has that tip, and the
   record is dropped as soon as a push is let through. So the pass is spent once
   and cannot outlive a push, even one made from another clone.

@@ -4,6 +4,8 @@ use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
 const STANDARDS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/standards");
@@ -48,6 +50,13 @@ fi
 echo "$@" > "$dir/agy-args"
 cat > /dev/null
 cat "$dir/agy-reply"
+"#;
+
+/// Stays until it is killed, and says which process to look for. It runs with only the fake
+/// programs on `PATH`, so it names the system's tools by their folder.
+const FAKE_REVIEWER_THAT_NEVER_REPLIES: &str = r#"#!/bin/sh
+echo $$ > "${0%/*}/pid"
+exec /bin/sleep 60
 "#;
 
 /// One tier's name opens another's, as `Economy` and `Economy (Swarm)` do in the packaged standards.
@@ -276,6 +285,17 @@ impl Sandbox {
     fn fixing_recorded_for(&self, commit: &str) -> Value {
         read_json(&self.kept_review_of(commit).join("review.json"))["fixing"].clone()
     }
+}
+
+fn eventually(mut holds: impl FnMut() -> bool) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if holds() {
+            return true;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    holds()
 }
 
 fn read_json(path: &Path) -> Value {
@@ -836,6 +856,37 @@ fn a_push_to_a_url_is_reviewed_without_naming_it_and_without_what_remotes_alread
     sandbox.commit(&repo, "rewritten.rs", "fn rewritten() {}\n");
     assert!(push_to("short:remote.git", "main"));
     assert_eq!(remote_recorded_for(&sandbox.head(&repo)), Value::Null);
+}
+
+#[test]
+fn stopping_a_review_stops_the_reviewer_with_it() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    let on_the_remote = sandbox.head(&repo);
+    sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
+    let pushed = format!("refs/heads/main {} refs/heads/main {on_the_remote}\n", sandbox.head(&repo));
+    let pid_file = sandbox.fake_programs_dir().join("pid");
+    sandbox.write_program("claude", FAKE_REVIEWER_THAT_NEVER_REPLIES);
+    let is_running = |pid: &str| Command::new("/bin/kill").args(["-0", pid]).output().unwrap().status.success();
+
+    let mut pre_push = Command::new(env!("CARGO_BIN_EXE_jarvis"));
+    pre_push.current_dir(&repo).arg("--home").arg(&sandbox.home);
+    pre_push.args(["pre-push", "origin", "origin"]).stdin(Stdio::piped());
+    sandbox.with_only_the_fake_programs(&mut pre_push);
+    let mut reviewing = sandbox.with_only_the_sandbox_git_config(&mut pre_push).spawn().unwrap();
+    reviewing.stdin.take().unwrap().write_all(pushed.as_bytes()).unwrap();
+    assert!(eventually(|| fs::read_to_string(&pid_file).is_ok_and(|pid| pid.ends_with('\n'))));
+    let reviewer = fs::read_to_string(&pid_file).unwrap().trim().to_string();
+    assert!(is_running(&reviewer));
+
+    let stopped = Command::new("/bin/kill")
+        .args(["-TERM", &reviewing.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(stopped.success());
+    assert!(!reviewing.wait().unwrap().success());
+    assert!(eventually(|| !is_running(&reviewer)));
 }
 
 #[test]
