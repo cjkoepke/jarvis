@@ -232,7 +232,9 @@ agent session.
   `HEAD`, so it only fixes a push of a single ref that moves with `HEAD`, the
   checked-out branch or `HEAD` itself, with no uncommitted edits to tracked
   files; any other push gets the read-only review. `VERDICT: FIXED` is
-  only believed when `HEAD` gained commits on top of the pushed one.
+  only believed when `HEAD` gained commits on top of the pushed one. A
+  reviewer that commits and then passes, or ends without a verdict, leaves
+  commits the push does not send, and the push says so.
 - **Kept reviews.** The terminal only shows a review's findings, and the push
   after a refusal is not reviewed, so what a reviewer did has to outlast its
   run. Each review gets a folder in `~/.jarvis/reviews`, named by the time it

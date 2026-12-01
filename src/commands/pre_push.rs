@@ -158,6 +158,11 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
         commits,
     };
     let asked = ask_reviewer(env, &unreviewed, &outgoing)?;
+    let fix_commits = if asked.fixing.is_allowed() {
+        fixes::commits_on_top_of(&outgoing).unwrap_or(0)
+    } else {
+        0
+    };
     if asked.fixing.is_allowed() && fixes::has_uncommitted_edits().unwrap_or(false) {
         message::review_verdict(
             Tone::Caution,
@@ -165,12 +170,24 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
         );
     }
     let next_step = match asked.verdict {
-        Ok(Verdict::Pass) => return Ok(None),
-        Ok(Verdict::Fail) => next_step_after_failure(asked.fixing, &outgoing)?,
-        Ok(Verdict::Fixed) if asked.fixing.is_allowed() => next_step_after_fixes(&outgoing)?,
-        Ok(Verdict::Fixed) => format!("{} {PUSHER_FIXES}", why_unfixed(asked.fixing)),
+        Ok(Verdict::Pass) => {
+            fixes_this_push_leaves_behind(fix_commits);
+            return Ok(None);
+        }
+        Ok(Verdict::Fail) if fix_commits > 0 => format!(
+            "The reviewer fixed some findings in {} and left the rest unfixed. Fix the remaining findings above, commit, and push again.",
+            counted(fix_commits)
+        ),
+        Ok(Verdict::Fixed) if fix_commits > 0 => format!(
+            "The reviewer fixed the findings above in {}. Push again to send {}.",
+            counted(fix_commits),
+            if fix_commits == 1 { "it" } else { "them" }
+        ),
+        Ok(Verdict::Fixed) if asked.fixing.is_allowed() => REVIEWER_FIXED_NOTHING.to_string(),
+        Ok(Verdict::Fail | Verdict::Fixed) => format!("{} {PUSHER_FIXES}", why_unfixed(asked.fixing)),
         Err(error) => {
             review_skipped(&error);
+            fixes_this_push_leaves_behind(fix_commits);
             review_kept(&asked.transcript);
             return Ok(None);
         }
@@ -182,29 +199,23 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
     }))
 }
 
-fn next_step_after_failure(fixing: Fixing, outgoing: &Outgoing) -> Result<String> {
-    if fixing.is_allowed() {
-        let added = fixes::commits_on_top_of(outgoing)?;
-        if added > 0 {
-            let commits = if added == 1 {
-                "1 commit".to_string()
-            } else {
-                format!("{added} commits")
-            };
-            return Ok(format!(
-                "The reviewer fixed some findings in {commits} and left the rest unfixed. Fix the remaining findings above, commit, and push again."
-            ));
-        }
+fn counted(commits: usize) -> String {
+    if commits == 1 {
+        "1 commit".to_string()
+    } else {
+        format!("{commits} commits")
     }
-    Ok(format!("{} {PUSHER_FIXES}", why_unfixed(fixing)))
 }
 
-fn next_step_after_fixes(outgoing: &Outgoing) -> Result<String> {
-    Ok(match fixes::commits_on_top_of(outgoing)? {
-        0 => REVIEWER_FIXED_NOTHING.to_string(),
-        1 => "The reviewer fixed the findings above in 1 commit. Push again to send it.".to_string(),
-        count => format!("The reviewer fixed the findings above in {count} commits. Push again to send them."),
-    })
+/// A push that is let through sends the commits git was given, not what the reviewer added since.
+fn fixes_this_push_leaves_behind(fix_commits: usize) {
+    if fix_commits > 0 {
+        let left_behind = format!(
+            "the reviewer added {} on top that this push does not send; check with `git log`.",
+            counted(fix_commits)
+        );
+        message::review_verdict(Tone::Caution, &left_behind);
+    }
 }
 
 fn ask_reviewer(env: &Env, unreviewed: &[&PushedRef], outgoing: &Outgoing) -> Result<Asked> {
