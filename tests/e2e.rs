@@ -151,7 +151,7 @@ impl Sandbox {
     }
 
     fn with_only_the_fake_programs<'a>(&self, command: &'a mut Command) -> &'a mut Command {
-        command.env("PATH", self.fake_programs_dir())
+        command.env_remove("JARVIS_REVIEWING").env("PATH", self.fake_programs_dir())
     }
 
     fn jarvis(&self, args: &[&str]) -> Output {
@@ -352,6 +352,15 @@ fn registered_hooks_deliver_the_core_to_sessions_and_subagents() {
     let reply: Value = serde_json::from_slice(&reply.stdout).unwrap();
     let added_to_the_conversation = &reply["injectSteps"][0]["systemMessage"]["systemMessage"];
     assert!(added_to_the_conversation.as_str().unwrap().contains(core.trim()));
+
+    let mut suppressed = Command::new("/bin/sh");
+    suppressed.arg("-c").arg(registered_command);
+    let suppressed = sandbox
+        .with_only_the_fake_programs(&mut suppressed)
+        .env("JARVIS_REVIEWING", "1")
+        .output()
+        .unwrap();
+    assert!(suppressed.status.success() && suppressed.stdout.is_empty());
 }
 
 #[test]

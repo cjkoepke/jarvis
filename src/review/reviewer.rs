@@ -21,6 +21,7 @@ const REMOTE_VARIABLE: &str = "JARVIS_PUSH_REMOTE";
 const COMMITS_VARIABLE: &str = "JARVIS_PUSH_COMMITS";
 const COMMIT_FILE_VARIABLE: &str = "JARVIS_PUSH_COMMIT_FILE";
 const FIX_VARIABLE: &str = "JARVIS_REVIEW_FIX";
+pub const REVIEWING_VARIABLE: &str = "JARVIS_REVIEWING";
 
 pub struct Reviewer<'a> {
     pub agent: &'static dyn Agent,
@@ -105,6 +106,7 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
     };
     command
         .env("HOME", &env.home)
+        .env(REVIEWING_VARIABLE, "1")
         .env(STANDARDS_VARIABLE, &standards_dir)
         .env(FIX_VARIABLE, may_fix.to_string())
         .stdin(File::open(transcript.prompt_file())?)

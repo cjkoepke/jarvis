@@ -1,6 +1,7 @@
 use crate::agents;
 use crate::agents::hooks;
 use crate::paths::Env;
+use crate::review::reviewer::REVIEWING_VARIABLE;
 use crate::standards::Standards;
 use crate::ui::message;
 use anyhow::{Context, Result};
@@ -8,6 +9,9 @@ use std::io::{self, Write};
 use std::process::ExitCode;
 
 pub fn run(env: &Env, agent_id: &str, event: &str) -> ExitCode {
+    if std::env::var_os(REVIEWING_VARIABLE).is_some() {
+        return ExitCode::SUCCESS;
+    }
     if let Err(error) = answer(env, agent_id, event) {
         message::error(&format!("{error:#}"));
     }

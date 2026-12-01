@@ -568,6 +568,7 @@ jarvis sets for the review:
 | `JARVIS_PUSH_COMMIT_FILE` | For lists larger than 16 KiB, the path to the review's `commits.txt`, with one outgoing commit per line. |
 | `JARVIS_STANDARDS` | The installed standards folder, holding `core/` and `skills/`. |
 | `JARVIS_REVIEW_FIX` | `true` when the reviewer may fix what it finds and commit, `false` otherwise. |
+| `JARVIS_REVIEWING` | `1` during a headless pre-push review, so jarvis's own hooks return without injecting the core a second time or gating tools. |
 
 The review skill must ask for a last line of `VERDICT: PASS`, `VERDICT: FIXED`
 or `VERDICT: FAIL`. jarvis reads only that line.
@@ -640,8 +641,8 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - jarvis has only run inside Antigravity's CLI, `agy` 1.5.20. Its app and IDE
   read the same hooks file and skills folder.
 - Antigravity has no flag that keeps a person's own rules, skills and hooks out
-  of a run, so they reach its reviewer, which also gets the core a second time
-  from the session hook.
+  of a run, so they reach its reviewer. jarvis's own hooks are suppressed via
+  `JARVIS_REVIEWING`.
 - A command the person's own Antigravity rules allow may leave the sandbox in
   a review as well.
 - An Antigravity reviewer that has to ask ends its run without a reply, and
