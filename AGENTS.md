@@ -276,12 +276,14 @@ agent session.
   The file is edited with `toml_edit`, which keeps its comments and order, and
   no second header is ever added for a folder: a duplicate, or any other trust
   level, stops Codex from starting.
-- **Fixing run, Claude Code.** It drops the read-only run's `--tools` limit.
+- **Fixing run, Claude Code.** It drops the read-only run's `--tools` limit,
+  only where the repository is trusted with an edit rule (or global settings
+  allow editing), keeping the read-only run everywhere else.
   `--safe-mode` keeps `CLAUDE.md`, skills and hooks out of the review, but
   permission settings still apply and `--permission-prompts none` denies what
   they do not allow. Claude Code denies a `git` command that follows a `cd`,
   so `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` keeps the reviewer's shell in
-  the repository.
+  the repository. Every reviewer run receives the install's home as `HOME`.
 - **Fixing run, Codex.** It drops the read-only run's `--sandbox read-only`,
   so Codex picks the sandbox, which is `workspace-write` in a repository the
   person trusted. Codex picks the same for a repository marked `untrusted`, so
@@ -502,7 +504,6 @@ Claude Code needs the repository trusted and these rules in its
   "permissions": {
     "allow": [
       "Edit(/**)",
-      "Bash(sed *)",
       "Bash(git status *)",
       "Bash(git add *)",
       "Bash(git commit *)",
@@ -513,8 +514,8 @@ Claude Code needs the repository trusted and these rules in its
 ```
 
 `Edit(/**)` covers every tool that writes files and stops at the folder the
-reviewer starts in, which also bounds `sed -i`. Git starts a hook in the top
-folder of the checkout, so that is the repository's edge.
+reviewer starts in. Git starts a hook in the top folder of the checkout, so
+that is the repository's edge.
 
 Codex and Antigravity only need the repository trusted. For Antigravity that
 trust is all a repository can say, so a fixing review there gets the rules to

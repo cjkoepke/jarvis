@@ -104,6 +104,7 @@ pub fn ask(reviewer: &Reviewer, request: &Request) -> Result<String> {
         agent.review_command(&run)
     };
     command
+        .env("HOME", &env.home)
         .env(STANDARDS_VARIABLE, &standards_dir)
         .env(FIX_VARIABLE, may_fix.to_string())
         .stdin(File::open(transcript.prompt_file())?)

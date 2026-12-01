@@ -44,7 +44,6 @@ impl Antigravity {
     /// settings, which `--settings` sets for one run. Without `--print` it reads the prompt on stdin.
     fn headless_command(&self, run: &ReviewRun, settings: &Value) -> Command {
         let mut command = Command::new(EXECUTABLE);
-        command.env("HOME", &run.env.home);
         command.args(["--output-format", "json", "--settings"]).arg(settings.to_string());
         if let Some(model) = run.model {
             command.args(["--model", model]);

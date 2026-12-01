@@ -69,7 +69,14 @@ impl Agent for Claude {
     }
 
     fn fixing_review_command(&self, run: &ReviewRun) -> Command {
+        if !self.fixing_run_may_write(run.env, run.repo) {
+            return self.review_command(run);
+        }
         self.headless_command(run)
+    }
+
+    fn fixing_run_may_write(&self, env: &Env, repo: &Repo) -> bool {
+        claude_repo::may_write(env, repo)
     }
 
     fn fixing_requirements<'a>(&self, env: &'a Env, repo: &'a Repo) -> Vec<Requirement<'a>> {

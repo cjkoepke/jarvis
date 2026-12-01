@@ -695,6 +695,7 @@ fn a_reviewer_allowed_to_fix_commits_on_top_and_the_next_push_sends_its_fix() {
     sandbox.install();
     fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
     let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     let last_pushed = sandbox.head(&repo);
     sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
     let unfixed = sandbox.head(&repo);
@@ -715,6 +716,7 @@ fn a_reviewer_does_not_fix_a_push_of_refs_its_commits_would_not_follow() {
     sandbox.install();
     fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
     let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
     let unfixed = sandbox.head(&repo);
     sandbox.git_output(&repo, &["branch", "topic"]);
@@ -749,6 +751,8 @@ fn every_review_is_kept_with_what_ruled_out_a_fix() {
     assert_eq!(read_json(&kept.join("review.json"))["remote"], "origin");
 
     fs::write(sandbox.home.join(".jarvis/settings.toml"), "[review]\nfix = true\n").unwrap();
+    assert_eq!(fixing_when_pushing("untrusted.rs", &["main"]), "read-only-agent");
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     assert_eq!(fixing_when_pushing("on.rs", &["main"]), "allowed");
     assert_eq!(fixing_when_pushing("two.rs", &["main", "main:refs/heads/other"]), "several-refs");
     assert_eq!(fixing_when_pushing("topic.rs", &["topic"]), "ref-not-checked-out");
@@ -784,6 +788,7 @@ fn a_fixing_reviewer_finds_the_gpg_agent_started_when_the_repository_signs_commi
     fs::write(&fake_gpgconf, "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/gpgconf-args\"\n").unwrap();
     fs::set_permissions(&fake_gpgconf, fs::Permissions::from_mode(0o755)).unwrap();
     let repo = sandbox.repo_with_one_pushed_commit();
+    assert!(sandbox.jarvis_in(&repo, &["repo", "init", "--yes"]).status.success());
     sandbox.commit(&repo, "lib.rs", "fn main() {}\n");
     sandbox.git_output(&repo, &["config", "commit.gpgsign", "true"]);
 
@@ -888,7 +893,7 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     fs::write(&codex_config, codex_config_before).unwrap();
     fs::write(
         &repo_settings,
-        r#"{"permissions":{"allow":["Bash(ls *)","Bash(sed *)"],"deny":["Read(.env)"]}}"#,
+        r#"{"permissions":{"allow":["Bash(ls *)","Bash(git add *)"],"deny":["Read(.env)"]}}"#,
     )
     .unwrap();
 
@@ -907,7 +912,8 @@ fn repo_init_only_trusts_a_repository_when_told_to_and_leaves_every_other_settin
     let settings = read_json(&repo_settings);
     let allowed = settings["permissions"]["allow"].as_array().unwrap();
     assert_eq!(allowed[0], "Bash(ls *)");
-    assert_eq!(allowed.iter().filter(|rule| *rule == "Bash(sed *)").count(), 1);
+    assert_eq!(allowed.iter().filter(|rule| *rule == "Bash(git add *)").count(), 1);
+    assert!(!allowed.iter().any(|rule| rule == "Bash(sed *)"));
     assert!(allowed.iter().any(|rule| rule == "Bash(git commit *)"));
     assert_eq!(settings["permissions"]["deny"][0], "Read(.env)");
     let codex = fs::read_to_string(&codex_config).unwrap();

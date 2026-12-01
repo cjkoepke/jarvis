@@ -7,9 +7,8 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
-const FIXING_RULES: [&str; 6] = [
+const FIXING_RULES: [&str; 5] = [
     "Edit(/**)",
-    "Bash(sed *)",
     "Bash(git status *)",
     "Bash(git add *)",
     "Bash(git commit *)",
@@ -21,6 +20,29 @@ const ALLOWED: &str = "allow";
 
 pub fn fixing_requirements<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) -> Vec<Requirement<'a>> {
     vec![trust_requirement(agent, env, repo), permissions_requirement(agent, env, repo)]
+}
+
+/// Global user settings apply even without repo trust; repo settings only apply once trusted.
+pub fn may_write(env: &Env, repo: &Repo) -> bool {
+    let global = env.home.join(".claude/settings.json");
+    if allowed_rules(&global).is_ok_and(|rules| allows_editing(&rules)) {
+        return true;
+    }
+    if !claude_repo_trust::is_trusted(env, repo).unwrap_or(false) {
+        return false;
+    }
+    settings_read_for(env, repo)
+        .iter()
+        .any(|file| allowed_rules(file).is_ok_and(|rules| allows_editing(&rules)))
+}
+
+fn allows_editing(rules: &[Value]) -> bool {
+    rules.iter().filter_map(Value::as_str).any(|rule| {
+        matches!(rule, "*" | "Edit" | "Write" | "MultiEdit")
+            || rule.starts_with("Edit(")
+            || rule.starts_with("Write(")
+            || rule.starts_with("MultiEdit(")
+    })
 }
 
 fn trust_requirement<'a>(agent: &dyn Agent, env: &'a Env, repo: &'a Repo) -> Requirement<'a> {
