@@ -123,10 +123,7 @@ fn replace_installed_standards(env: &Env, source: &Source) -> Result<Standards> 
         )));
     }
 
-    if installed.exists() {
-        fs::remove_dir_all(&installed)?;
-    }
-    fs::rename(&assembled, &installed).with_context(|| format!("writing {}", installed.display()))?;
+    crate::files::replace_dir(&assembled, &installed)?;
     Standards::load(&installed)
 }
 

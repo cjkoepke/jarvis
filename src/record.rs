@@ -1,4 +1,5 @@
 use crate::ast_grep::PackageManager;
+use crate::files;
 use crate::paths::Env;
 use crate::standards::source::Source;
 use anyhow::{Context, Result};
@@ -45,6 +46,6 @@ impl InstallRecord {
 
     pub fn save(&self, env: &Env) -> Result<()> {
         let text = serde_json::to_string_pretty(self)? + "\n";
-        fs::write(env.install_record_file(), text).context("recording the install")
+        files::replace(&env.install_record_file(), &text).context("recording the install")
     }
 }

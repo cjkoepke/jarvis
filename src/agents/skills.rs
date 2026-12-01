@@ -1,8 +1,8 @@
 use super::Agent;
-use crate::files::{copy_dir, same_contents, sorted_entries};
+use crate::files::{copy_dir, replace_dir, same_contents, sorted_entries};
 use crate::paths::Env;
 use crate::standards::{Skill, Standards};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::fs;
 use std::path::Path;
 
@@ -11,10 +11,11 @@ const INSTALLED_BY_JARVIS: &str = ".jarvis";
 /// Returns one message per skill that was skipped.
 pub fn install(agent: &dyn Agent, env: &Env, standards: &Standards) -> Result<Vec<String>> {
     let skills_dir = agent.skills_dir(env);
+    fs::create_dir_all(&skills_dir).with_context(|| format!("creating {}", skills_dir.display()))?;
     let mut skipped = Vec::new();
     for skill in &standards.skills {
         let destination = skills_dir.join(&skill.name);
-        if destination.exists() && !is_installed_by_jarvis(&destination) {
+        if destination.symlink_metadata().is_ok() && !is_installed_by_jarvis(&destination) {
             skipped.push(format!(
                 "skipped skill `{}`: {} exists and was not installed by jarvis",
                 skill.name,
@@ -22,14 +23,17 @@ pub fn install(agent: &dyn Agent, env: &Env, standards: &Standards) -> Result<Ve
             ));
             continue;
         }
-        if destination.exists() {
-            fs::remove_dir_all(&destination)?;
-        }
-        copy_dir(&skill.dir, &destination)?;
+        let staged = tempfile::Builder::new()
+            .prefix(".jarvis-skill-")
+            .tempdir_in(&skills_dir)
+            .with_context(|| format!("staging skill `{}`", skill.name))?;
+        copy_dir(&skill.dir, staged.path())?;
         fs::write(
-            destination.join(INSTALLED_BY_JARVIS),
+            staged.path().join(INSTALLED_BY_JARVIS),
             "Installed by jarvis. Changes here are overwritten by `jarvis install`.\n",
         )?;
+        replace_dir(staged.path(), &destination)?;
+        let _ = staged.keep();
     }
     for dropped in no_longer_in_standards(agent, env, standards) {
         fs::remove_dir_all(skills_dir.join(dropped))?;
