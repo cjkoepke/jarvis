@@ -31,10 +31,6 @@ outside the model and checks the work against them:
   hook hands Claude Code, Codex and Antigravity the same core: the short part
   that is always in context. All three get the same skills for the rest,
   whichever model they run.
-- **A tier before agents.** A hook holds back starting subagents and
-  workflows in Claude Code and Antigravity, and spawning agents in Codex,
-  until you pick one of the tiers your orchestration skill offers. Your pick
-  lasts until your next message.
 - **A review at `git push`.** An agent reads your outgoing commits against the
   same standards, and a violation refuses the push, whatever wrote them: Claude
   Code, Codex, Antigravity, another tool or you.
@@ -59,7 +55,7 @@ jarvis has opinions of two kinds. Five are built into the tool:
 - **Load the rest on demand.** Procedures are skills, which stay out of context
   until a task calls for them.
 - **Add nothing.** Agents get your standards as written, with no prompt text of
-  jarvis's own beyond the two lines that ask for a tier.
+  jarvis's own.
 - **Break nothing.** jarvis's own failures never break a session or block a
   push, and it leaves alone the configuration it did not write and the
   programs it did not install.
@@ -176,12 +172,8 @@ jarvis install               # deliver it to your agents and the reviewer
   outlasts an uninstall. What you have not cloned keeps changing with jarvis.
 - **The review is a skill too.** Replace `skills/review` and a push is judged
   your way. Keep the final `VERDICT` line it asks for: jarvis reads only that.
-- **The tiers are a skill too.** Replace `skills/orchestration` and you are
-  offered your own. Keep them as the sub-items of one list item, each
-  `Name: what it means`: `jarvis status` lists the ones it found.
 - **Or bring a whole set.** `jarvis install --standards <folder>` replaces the
-  packaged standards. Without a `review` skill, pushes go out unreviewed, and
-  without an `orchestration` skill, agents start without a tier.
+  packaged standards. Without a `review` skill, pushes go out unreviewed.
 
 ## What it is not
 

@@ -27,7 +27,7 @@ pub fn register(agent: &dyn Agent, env: &Env) -> Result<()> {
         .as_object_mut()
         .with_context(|| format!("`{table}` in {} is not an object", path.display()))?;
     for placement in placements(agent) {
-        let event = placement.trigger.event;
+        let event = placement.event;
         let entries = events.entry(event).or_insert_with(|| json!([]));
         let entries = entries
             .as_array_mut()
@@ -68,13 +68,10 @@ pub fn registered(agent: &dyn Agent, env: &Env) -> Result<Vec<RegisteredHook>> {
         .collect();
     let mut registered = Vec::new();
     for placement in placements(agent) {
-        let event = placement.trigger.event;
+        let event = placement.event;
         let subcommand = subcommand(agent, event);
         let entries = tables.iter().filter_map(|table| table.get(event)?.as_array());
         for (group_index, entry) in entries.flatten().enumerate() {
-            if placement.trigger.matcher.is_some_and(|matcher| entry["matcher"] != matcher) {
-                continue;
-            }
             for (handler_index, handler) in handlers_of(entry).iter().enumerate() {
                 if let Some(executable) = jarvis_executable(env, &subcommand, handler) {
                     registered.push(RegisteredHook {
@@ -135,17 +132,14 @@ fn tables_in(convention: Convention, config: &Config) -> Vec<String> {
 }
 
 /// One entry of an event's list. Claude Code always wraps a handler in a group. Antigravity
-/// does so only for a tool event, which is the kind that has a matcher, and lists the handler
-/// of any other event bare. It has no status message to show.
+/// lists the handler bare for an event that is not about a tool, and has no status message to
+/// show.
 fn entry(convention: Convention, placement: &Placement, command: String) -> Value {
-    let handler = match convention {
-        Convention::ClaudeCode => json!({ "type": "command", "command": command, "statusMessage": placement.hook.status_message }),
+    match convention {
+        Convention::ClaudeCode => {
+            json!({ (HANDLERS): [{ "type": "command", "command": command, "statusMessage": placement.hook.status_message }] })
+        }
         Convention::Antigravity => json!({ "type": "command", "command": command }),
-    };
-    match (placement.trigger.matcher, convention) {
-        (Some(matcher), _) => json!({ "matcher": matcher, (HANDLERS): [handler] }),
-        (None, Convention::ClaudeCode) => json!({ (HANDLERS): [handler] }),
-        (None, Convention::Antigravity) => handler,
     }
 }
 

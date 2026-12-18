@@ -2,7 +2,7 @@ mod antigravity;
 mod claude;
 mod codex;
 
-use super::{Hook, Reply, Trigger};
+use super::{Hook, Reply};
 use crate::standards::Standards;
 use anyhow::Result;
 
@@ -14,16 +14,7 @@ pub static HOOK: Hook = Hook {
 };
 
 /// Claude Code and Codex name these events alike.
-const AS_A_SESSION_OR_A_SUBAGENT_STARTS: &[Trigger] = &[
-    Trigger {
-        event: "SessionStart",
-        matcher: None,
-    },
-    Trigger {
-        event: "SubagentStart",
-        matcher: None,
-    },
-];
+const AS_A_SESSION_OR_A_SUBAGENT_STARTS: &[&str] = &["SessionStart", "SubagentStart"];
 
 fn the_core(standards: &Standards) -> Result<Reply> {
     Ok(Reply::Context(standards.core.clone()))
