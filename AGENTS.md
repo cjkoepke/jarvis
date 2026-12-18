@@ -79,7 +79,8 @@ agent session.
 - **`hook`** is what the agent hooks run. It runs the hook placed on that
   event for that agent. At `SessionStart` and `SubagentStart` that replies
   with the core. An event with no hook gets no reply.
-- **`pre-push`** is what the git hook runs. It starts the headless agent the
+- **`pre-push`** is what the git hook runs. With `review.enabled` off it lets
+  the push through. Otherwise it starts the headless agent the
   settings name with the `review` skill. Claude Code may only read files and
   run `git log`, `git show`, `git diff` and `printenv`; Codex runs in its
   read-only sandbox; Antigravity runs with its terminal sandbox on and every
@@ -182,6 +183,11 @@ agent session.
   push skips its review only while the remote ref still has that tip, and the
   record is dropped as soon as a push is let through. So the pass is spent once
   and cannot outlive a push, even one made from another clone.
+- **Switching the review off.** `review.enabled` is a setting, so the git hook
+  stays registered and switching the review on again needs no install. Git's
+  own switch, `hook.jarvis.enabled` in the git config, still works and
+  `status` reports either. A push that goes out with the review off drops the
+  record of an earlier refusal, like any push let through.
 - **Fixing reviewer.** A pre-push hook cannot change which commits its push
   sends, so a push the reviewer fixed is refused like any other and the fix
   rides on the one unreviewed push that follows. The reviewer commits on
@@ -443,6 +449,7 @@ removes.
 
 | Key | Holds |
 | --- | --- |
+| `review.enabled` | Whether a push is reviewed at all. `true` by default. |
 
 | `review.agent` | The agent that reviews every push: `claude` (the default), `codex` or `antigravity`. |
 | `review.model` | The model it reviews on. Without one, the agent's own default. |

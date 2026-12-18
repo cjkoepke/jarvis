@@ -87,6 +87,7 @@ headless agent, read-only unless you let it fix:
 | finds violations | The push is refused. The findings print as the output of `git push`: file, line, the standard broken and what to change. An agent that pushed reads them and can fix, commit and push again. That push goes out without another review. The refusal names the folder in `~/.jarvis/reviews` where the review is kept. |
 | finds violations, and you let it fix | It commits the fixes on top of your branch. That push is still refused, and the next one sends them. Off by default: turn on `review.fix` and run `jarvis repo init` in the repository. |
 | cannot run | The push goes out. A missing agent CLI, an error or a review that passes 10 minutes never blocks you. |
+| is switched off | The push goes out. `review.enabled` in `jarvis settings` switches the review off and on again, and `jarvis status` says when it is off. |
 
 ## Quick start
 
@@ -131,7 +132,7 @@ is reviewed. Two things come first where they apply:
 | `jarvis install --agents <list>` | Set up only the agents you list, comma-separated: `claude`, `codex`, `antigravity`. One you leave out loses its jarvis hooks and skills. |
 | `jarvis status` | Show whether the standards, agent hooks, skills, git review and ast-grep are in place. It changes nothing, each failed row says how to fix it, and it exits non-zero when a check fails. `--format json` prints the same for an agent. |
 | `jarvis clone [PIECES]...` | Copy core files or skills from the standards in effect into `~/.jarvis/custom`, to change them there. Name them, such as `skills/review` or `core/core.md`, or tick them from a list. |
-| `jarvis settings` | Choose defaults such as the pre-push reviewer with the arrow keys: the reviewer, its model, and whether it fixes what it finds. |
+| `jarvis settings` | Choose defaults such as the pre-push reviewer with the arrow keys: whether pushes are reviewed, the reviewer, its model, and whether it fixes what it finds. |
 | `jarvis repo init` | Trust this repository in each agent and give a fixing reviewer the permissions it needs. It asks first, unless you pass `--yes`. Both apply to every session of those agents there, not only the review. |
 | `jarvis repo audit` | Show whether each agent lets a fixing reviewer edit and commit in this repository, and offer to fix what is missing. Takes `--format json` too, and exits non-zero when a check fails. |
 | `jarvis update` | Bring jarvis up to date with the tool that installed it, then set everything up again. Today that tool is cargo, and a checkout is rebuilt as it is, so pull there first. |
@@ -142,6 +143,7 @@ is reviewed. Two things come first where they apply:
 
 ```toml
 [review]
+enabled = true      # false lets every push out unreviewed
 agent = "codex"     # or "antigravity", or "claude", the default
 # model = "<name>"  # optional: a model name that agent accepts
 fix = false         # true asks the reviewer to commit its fixes

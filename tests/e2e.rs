@@ -484,6 +484,26 @@ fn reviewer_decides_the_push_and_a_broken_reviewer_never_stops_one() {
 }
 
 #[test]
+fn a_review_switched_off_in_the_settings_lets_pushes_out_until_it_is_switched_on_again() {
+    let sandbox = Sandbox::new();
+    sandbox.install();
+    let repo = sandbox.repo_with_one_pushed_commit();
+    let settings = sandbox.home.join(".jarvis/settings.toml");
+    sandbox.reviewer_replies("bad.rs:1 breaks a standard\nVERDICT: FAIL");
+
+    fs::write(&settings, "[review]\nenabled = false\n").unwrap();
+    sandbox.commit(&repo, "bad.rs", "fn bad() {}\n");
+    assert!(sandbox.push(&repo).status.success());
+    assert_eq!(sandbox.remote_head(&repo), sandbox.head(&repo));
+    let last_pushed = sandbox.head(&repo);
+
+    fs::write(&settings, "[review]\nenabled = true\n").unwrap();
+    sandbox.commit(&repo, "worse.rs", "fn worse() {}\n");
+    assert!(!sandbox.push(&repo).status.success());
+    assert_eq!(sandbox.remote_head(&repo), last_pushed);
+}
+
+#[test]
 fn a_refused_push_goes_out_unreviewed_on_the_next_attempt_and_the_review_returns_after_it() {
     let sandbox = Sandbox::new();
     sandbox.install();

@@ -50,16 +50,23 @@ pub fn run(env: &Env) -> Result<ExitCode> {
 
 #[derive(Clone, Copy)]
 enum Setting {
+    ReviewEnabled,
     ReviewAgent,
     ReviewModel,
     FixFindings,
 }
 
 impl Setting {
-    const ALL: [Setting; 3] = [Setting::ReviewAgent, Setting::ReviewModel, Setting::FixFindings];
+    const ALL: [Setting; 4] = [
+        Setting::ReviewEnabled,
+        Setting::ReviewAgent,
+        Setting::ReviewModel,
+        Setting::FixFindings,
+    ];
 
     fn label(self) -> &'static str {
         match self {
+            Setting::ReviewEnabled => "Pre-push review",
             Setting::ReviewAgent => "Pre-push reviewer",
             Setting::ReviewModel => "Review model",
             Setting::FixFindings => "When the review finds something",
@@ -68,6 +75,7 @@ impl Setting {
 
     fn menu_row(self, review: &ReviewSettings) -> Row {
         let value = match self {
+            Setting::ReviewEnabled => enabled_label(review.enabled).to_string(),
             Setting::ReviewAgent => agent_name(&review.agent).to_string(),
             Setting::ReviewModel => model_label(review, review.model.as_ref()),
             Setting::FixFindings => fix_label(review.fix).to_string(),
@@ -81,10 +89,38 @@ impl Setting {
 
     fn edit(self, screen: &mut Screen, env: &Env, review: &mut ReviewSettings) -> Result<Answer<()>> {
         match self {
+            Setting::ReviewEnabled => choose_review_enabled(screen, review),
             Setting::ReviewAgent => choose_review_agent(screen, review),
             Setting::ReviewModel => choose_review_model(screen, env, review),
             Setting::FixFindings => choose_review_fix(screen, review),
         }
+    }
+}
+
+fn choose_review_enabled(screen: &mut Screen, review: &mut ReviewSettings) -> Result<Answer<()>> {
+    let choices = [true, false];
+    let notes = ["every push is reviewed first", "pushes go out unreviewed"];
+    let rows = choices.iter().zip(notes).map(|(enabled, note)| Row {
+        label: enabled_label(*enabled).to_string(),
+        note: note.to_string(),
+        radio: radio(*enabled == review.enabled),
+    });
+    let picker = Picker {
+        title: Setting::ReviewEnabled.label(),
+        subtitle: "Whether outgoing commits are reviewed against the standards before a push.",
+        rows: rows.collect(),
+        cursor: usize::from(!review.enabled),
+        help: CHOICE_HELP,
+    };
+    let answer = picker.ask(screen)?;
+    Ok(answer.map(|chosen| review.enabled = choices[chosen]))
+}
+
+fn enabled_label(enabled: bool) -> &'static str {
+    if enabled {
+        "On"
+    } else {
+        "Off"
     }
 }
 

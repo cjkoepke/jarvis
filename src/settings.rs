@@ -16,6 +16,8 @@ pub struct Settings {
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewSettings {
+    #[serde(default = "on")]
+    pub enabled: bool,
     #[serde(default = "default_review_agent")]
     pub agent: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -27,11 +29,16 @@ pub struct ReviewSettings {
 impl Default for ReviewSettings {
     fn default() -> ReviewSettings {
         ReviewSettings {
+            enabled: on(),
             agent: default_review_agent(),
             model: None,
             fix: false,
         }
     }
+}
+
+fn on() -> bool {
+    true
 }
 
 fn default_review_agent() -> String {
