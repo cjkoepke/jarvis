@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -236,6 +236,17 @@ fn eventually(mut holds: impl FnMut() -> bool) -> bool {
         thread::sleep(Duration::from_millis(20));
     }
     holds()
+}
+
+/// Linux runs no file that a process holds open for writing. A child another test forked while
+/// this one wrote the file holds it so until it starts its own program.
+fn output_once_runnable(command: &mut Command) -> Output {
+    loop {
+        match command.output() {
+            Err(busy) if busy.kind() == ErrorKind::ExecutableFileBusy => thread::sleep(Duration::from_millis(20)),
+            output => return output.unwrap(),
+        }
+    }
 }
 
 fn read_json(path: &Path) -> Value {
@@ -1001,7 +1012,7 @@ fn update_upgrades_through_homebrew_and_registers_the_path_that_outlasts_an_upgr
     let mut update = Command::new(homebrew.join("bin/jarvis"));
     update.arg("--home").arg(&sandbox.home).arg("update");
     sandbox.with_only_the_fake_programs(&mut update);
-    let updated = sandbox.with_only_the_sandbox_git_config(&mut update).output().unwrap();
+    let updated = output_once_runnable(sandbox.with_only_the_sandbox_git_config(&mut update));
 
     assert!(updated.status.success(), "{}", String::from_utf8_lossy(&updated.stderr));
     assert_eq!(
