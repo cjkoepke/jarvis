@@ -6,7 +6,7 @@ use crate::review::refused::RefusedPushes;
 use crate::review::reviewer::{self, Request};
 use crate::review::transcript::Transcript;
 use crate::review::verdict::{self, Verdict};
-use crate::settings::Settings;
+use crate::settings::{ReviewSettings, Settings};
 use crate::standards::Standards;
 use crate::ui::{message, Tone};
 use anyhow::{Context, Result};
@@ -113,6 +113,10 @@ fn why_unfixed(fixing: Fixing) -> String {
 }
 
 fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Option<Refusal<'a>>> {
+    let settings = Settings::load(&env.settings_file())?.review;
+    if !settings.enabled {
+        return Ok(None);
+    }
     let remote_name = push.remote_name();
     let mut unreviewed = Vec::new();
     let mut commits: Vec<String> = Vec::new();
@@ -157,7 +161,7 @@ fn review<'a>(env: &Env, push: &'a Push, refused: &RefusedPushes) -> Result<Opti
         pushed_tips,
         commits,
     };
-    let asked = ask_reviewer(env, &unreviewed, &outgoing)?;
+    let asked = ask_reviewer(env, &settings, &unreviewed, &outgoing)?;
     let fix_commits = if asked.fixing.is_allowed() {
         fixes::commits_on_top_of(&outgoing).unwrap_or(0)
     } else {
@@ -218,13 +222,12 @@ fn fixes_this_push_leaves_behind(fix_commits: usize) {
     }
 }
 
-fn ask_reviewer(env: &Env, unreviewed: &[&PushedRef], outgoing: &Outgoing) -> Result<Asked> {
+fn ask_reviewer(env: &Env, settings: &ReviewSettings, unreviewed: &[&PushedRef], outgoing: &Outgoing) -> Result<Asked> {
     let standards = Standards::load(&env.installed_standards_dir())?;
-    let settings = Settings::load(&env.settings_file())?;
     let repo = Repo::current()?;
-    let mut reviewer = reviewer::choose(&standards, &settings.review)?;
+    let mut reviewer = reviewer::choose(&standards, settings)?;
     let agent_may_write = reviewer.agent.fixing_run_may_write(env, &repo);
-    reviewer.fixing = Fixing::decide(&settings.review, unreviewed, agent_may_write)?;
+    reviewer.fixing = Fixing::decide(settings, unreviewed, agent_may_write)?;
     let transcript = Transcript::start(env)?;
     message::review_verdict(
         Tone::Muted,

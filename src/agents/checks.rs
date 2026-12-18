@@ -35,7 +35,7 @@ fn hooks_check(agent: &dyn Agent, env: &Env) -> Check {
         Err(error) => return hooks.fail(format!("{error:#}; repair that file")),
     };
 
-    let events: Vec<&str> = hooks::placements(agent).iter().map(|placement| placement.trigger.event).collect();
+    let events: Vec<&str> = hooks::placements(agent).iter().map(|placement| placement.event).collect();
     let is_registered = |event: &str| registered.iter().any(|hook| hook.event == event);
     let unregistered: Vec<&str> = events.iter().copied().filter(|event| !is_registered(event)).collect();
     if !unregistered.is_empty() {

@@ -31,10 +31,6 @@ outside the model and checks the work against them:
   hook hands Claude Code, Codex and Antigravity the same core: the short part
   that is always in context. All three get the same skills for the rest,
   whichever model they run.
-- **A tier before agents.** A hook holds back starting subagents and
-  workflows in Claude Code and Antigravity, and spawning agents in Codex,
-  until you pick one of the tiers your orchestration skill offers. Your pick
-  lasts until your next message.
 - **A review at `git push`.** An agent reads your outgoing commits against the
   same standards, and a violation refuses the push, whatever wrote them: Claude
   Code, Codex, Antigravity, another tool or you.
@@ -59,7 +55,7 @@ jarvis has opinions of two kinds. Five are built into the tool:
 - **Load the rest on demand.** Procedures are skills, which stay out of context
   until a task calls for them.
 - **Add nothing.** Agents get your standards as written, with no prompt text of
-  jarvis's own beyond the two lines that ask for a tier.
+  jarvis's own.
 - **Break nothing.** jarvis's own failures never break a session or block a
   push, and it leaves alone the configuration it did not write and the
   programs it did not install.
@@ -71,7 +67,7 @@ The rest are the packaged standards, one always-on core and four skills:
 | [`core/core.md`](standards/core/core.md) | **How it talks to you.** Short, signal over noise. Ask a question only when the answer improves the outcome by a substantial margin. Make a long answer easy to scan. State intent, not a list of what was done. |
 | [`skills/coding`](standards/skills/coding/SKILL.md) | **Code a human engineer understands easily.** Separate concerns. Past three arguments, prefer a struct, record or object. No comment that says what the code already says. Test only the logic you introduced, never pin copy, mock API calls. Search code with ast-grep. |
 | [`skills/github`](standards/skills/github/SKILL.md) | **Intent, not output.** A pull request describes its intent and opens as a draft. Conventional Commits, one focused change each, terse messages. No commit before you have reviewed the work, no pull request unless you ask. |
-| [`skills/orchestration`](standards/skills/orchestration/SKILL.md) | **Your token limits come first.** Offer cost tiers before starting sub-agents, start them only for a short list of jobs, and review their code before accepting it. |
+| [`skills/orchestration`](standards/skills/orchestration/SKILL.md) | **Your token limits come first.** Start sub-agents only for a short list of jobs, as few as the task needs and on the cheapest model that can do it. Keep the writing in one place, brief each agent fully, and check its work before accepting it. |
 | [`skills/review`](standards/skills/review/SKILL.md) | **Only violations the reviewer is sure of.** It judges what the commits add or change, messages included, against the standards and nothing else. No praise, no summary. Code-quality remarks are notes, which never refuse a push. |
 
 This is one engineer's way of working, not an industry ruleset. Nothing in it
@@ -91,6 +87,7 @@ headless agent, read-only unless you let it fix:
 | finds violations | The push is refused. The findings print as the output of `git push`: file, line, the standard broken and what to change. An agent that pushed reads them and can fix, commit and push again. That push goes out without another review. The refusal names the folder in `~/.jarvis/reviews` where the review is kept. |
 | finds violations, and you let it fix | It commits the fixes on top of your branch. That push is still refused, and the next one sends them. Off by default: turn on `review.fix` and run `jarvis repo init` in the repository. |
 | cannot run | The push goes out. A missing agent CLI, an error or a review that passes 10 minutes never blocks you. |
+| is switched off | The push goes out. `review.enabled` in `jarvis settings` switches the review off and on again, and `jarvis status` says when it is off. |
 
 ## Quick start
 
@@ -135,7 +132,7 @@ is reviewed. Two things come first where they apply:
 | `jarvis install --agents <list>` | Set up only the agents you list, comma-separated: `claude`, `codex`, `antigravity`. One you leave out loses its jarvis hooks and skills. |
 | `jarvis status` | Show whether the standards, agent hooks, skills, git review and ast-grep are in place. It changes nothing, each failed row says how to fix it, and it exits non-zero when a check fails. `--format json` prints the same for an agent. |
 | `jarvis clone [PIECES]...` | Copy core files or skills from the standards in effect into `~/.jarvis/custom`, to change them there. Name them, such as `skills/review` or `core/core.md`, or tick them from a list. |
-| `jarvis settings` | Choose defaults such as the pre-push reviewer with the arrow keys: the reviewer, its model, and whether it fixes what it finds. |
+| `jarvis settings` | Choose defaults such as the pre-push reviewer with the arrow keys: whether pushes are reviewed, the reviewer, its model, and whether it fixes what it finds. |
 | `jarvis repo init` | Trust this repository in each agent and give a fixing reviewer the permissions it needs. It asks first, unless you pass `--yes`. Both apply to every session of those agents there, not only the review. |
 | `jarvis repo audit` | Show whether each agent lets a fixing reviewer edit and commit in this repository, and offer to fix what is missing. Takes `--format json` too, and exits non-zero when a check fails. |
 | `jarvis update` | Bring jarvis up to date with the tool that installed it, then set everything up again. Today that tool is cargo, and a checkout is rebuilt as it is, so pull there first. |
@@ -146,6 +143,7 @@ is reviewed. Two things come first where they apply:
 
 ```toml
 [review]
+enabled = true      # false lets every push out unreviewed
 agent = "codex"     # or "antigravity", or "claude", the default
 # model = "<name>"  # optional: a model name that agent accepts
 fix = false         # true asks the reviewer to commit its fixes
@@ -176,12 +174,8 @@ jarvis install               # deliver it to your agents and the reviewer
   outlasts an uninstall. What you have not cloned keeps changing with jarvis.
 - **The review is a skill too.** Replace `skills/review` and a push is judged
   your way. Keep the final `VERDICT` line it asks for: jarvis reads only that.
-- **The tiers are a skill too.** Replace `skills/orchestration` and you are
-  offered your own. Keep them as the sub-items of one list item, each
-  `Name: what it means`: `jarvis status` lists the ones it found.
 - **Or bring a whole set.** `jarvis install --standards <folder>` replaces the
-  packaged standards. Without a `review` skill, pushes go out unreviewed, and
-  without an `orchestration` skill, agents start without a tier.
+  packaged standards. Without a `review` skill, pushes go out unreviewed.
 
 ## What it is not
 

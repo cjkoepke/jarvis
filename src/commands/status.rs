@@ -50,7 +50,6 @@ fn gather(env: &Env) -> Vec<Check> {
         (Some(record), Ok(standards)) => {
             checks.push(standards_check(env, record, standards));
             checks.push(custom_check(env));
-            checks.extend(agents::hooks::checks(standards));
             for agent in record.agent_ids.iter().filter_map(|id| agents::by_id(id)) {
                 checks.extend(agents::checks::run(agent, env, Some(standards)));
             }
@@ -135,6 +134,10 @@ fn git_version_check() -> Check {
 fn git_review_check(env: &Env) -> Check {
     let gitconfig = env.global_gitconfig();
     match hook_config::registration(env) {
+        Registration::Active { executable } if executable.is_file() && switched_off_in_the_settings(env) => GIT_REVIEW.warn(format!(
+            "switched off by `review.enabled` in {}, so pushes go out unreviewed; `jarvis settings` switches it on",
+            env.settings_file().display()
+        )),
         Registration::Active { executable } if executable.is_file() => GIT_REVIEW.ok(format!("registered in {}", gitconfig.display())),
         Registration::Active { executable } => GIT_REVIEW.fail(format!(
             "registered to run {}, which no longer exists; run `jarvis install`",
@@ -147,6 +150,11 @@ fn git_review_check(env: &Env) -> Check {
         )),
         Registration::SwitchedOff => GIT_REVIEW.warn(format!("switched off by `hook.jarvis.enabled` in {}", gitconfig.display())),
     }
+}
+
+/// Settings that cannot be read are the reviewer row's to report.
+fn switched_off_in_the_settings(env: &Env) -> bool {
+    Settings::load(&env.settings_file()).is_ok_and(|settings| !settings.review.enabled)
 }
 
 fn ast_grep_check(record: Option<&InstallRecord>) -> Check {

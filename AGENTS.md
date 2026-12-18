@@ -53,9 +53,8 @@ agent session.
 ## What each command does
 
 - **`install`** writes the standards to `~/.jarvis/standards`, registers
-  `SessionStart`, `SubagentStart` and `PreToolUse` hooks for Claude Code and
-  Codex and `SessionStart` and `PreToolUse` hooks for Antigravity, the last on
-  the tools that start agents, copies
+  `SessionStart` and `SubagentStart` hooks for Claude Code and Codex and a
+  `SessionStart` hook for Antigravity, copies
   the skills to where each agent looks for them, and adds a `pre-push` hook to
   the global git config (Git 2.54 or newer). The standards are the ones
   packaged in the binary, or those of a folder named with `--standards`, with
@@ -79,11 +78,9 @@ agent session.
   commits there stays with the person.
 - **`hook`** is what the agent hooks run. It runs the hook placed on that
   event for that agent. At `SessionStart` and `SubagentStart` that replies
-  with the core. At `PreToolUse` it refuses to start agents from the main
-  conversation until the owner has picked one of the `orchestration` skill's
-  tiers since their last message, and lists the tiers in the refusal.
-  An event with no hook gets no reply.
-- **`pre-push`** is what the git hook runs. It starts the headless agent the
+  with the core. An event with no hook gets no reply.
+- **`pre-push`** is what the git hook runs. With `review.enabled` off it lets
+  the push through. Otherwise it starts the headless agent the
   settings name with the `review` skill. Claude Code may only read files and
   run `git log`, `git show`, `git diff` and `printenv`; Codex runs in its
   read-only sandbox; Antigravity runs with its terminal sandbox on and every
@@ -96,7 +93,7 @@ agent session.
   attempt sends them. A refusal says whether the reviewer could fix and, when
   it could not, what ruled that out. Every review is kept in
   `~/.jarvis/reviews`, and a refused or skipped one prints its folder.
-- **`status`** shows checks on the standards, the tiers they offer, each
+- **`status`** shows checks on the standards, each
   agent's hooks and skills, the git hook, the reviewer and ast-grep.
   `--format json` prints the same for an agent. It only reports, and each
   failed row says how to fix it.
@@ -143,56 +140,6 @@ agent session.
 
 ## Why it is built this way
 
-- **Orchestration tier.** A skill only loads when the model chooses to, so a
-  hook makes the tier question one the model cannot skip. The pick is read
-  from the session log the agent keeps, and only from what the agent writes
-  there for the owner, so nothing the model says or calls passes the gate. A
-  shell the model runs could still append to that file: the gate stops a
-  skipped question, not a model set on getting past it. A message the owner
-  types ends the pick before it. It makes one when it opens with a tier's
-  name and no other word follows on that line, or when it calls the name a
-  tier. Background notifications and messages from other agents keep the
-  pick. A call carrying `agent_id` comes from a subagent or teammate, which
-  has no owner to ask and needed a pick to start, so it goes through. So does
-  a call in a session no owner has written in, such as `claude -p` or
-  `codex exec`: nobody could answer the refusal there. A log the reader no
-  longer recognises then lets launches through as well, like every other
-  failure of the hook.
-- **Tiers.** They are the sub-items of the first list item in the
-  `orchestration` skill whose sub-items are all written
-  `Name: what it means`. Naming that item would tie the gate to the skill's
-  wording, and reading every sub-item would make a tier of any that holds a
-  colon. Without tiers there is no gate. A skill reworded into none would
-  switch it off unseen, so `status` lists the tiers it found and fails when
-  the skill has none.
-- **Tier pick, Claude Code.** The hook is on `Agent`, `Task` and `Workflow`.
-  Besides typing, the owner picks by choosing a tier in an `AskUserQuestion`
-  that offers every tier. Where the tiers do not fit the tool's two to four
-  options, the refusal asks for a typed pick. The transcript format is
-  undocumented. A typed message is a `user` entry whose `origin.kind` is
-  `human`, or a `queued_command` attachment, which is how Claude Code keeps a
-  message sent while it is working. Of an answer the reader takes the
-  questions, their options and the choice. `claude -p` writes its prompt
-  without an `origin`. (https://code.claude.com/docs/en/hooks)
-- **Tier pick, Codex.** The hook is on `spawn_agent`. Codex hands a hook that
-  name, or the name with its namespace in front and nothing between, so the
-  matcher is a regular expression that ends in it (`function_hook_tool_name`
-  in
-  https://github.com/openai/codex/blob/main/codex-rs/core/src/tools/registry.rs).
-  The owner picks by typing. The reply to a question Codex asks does not say
-  which tiers were offered, so it neither makes a pick nor ends one. The
-  session log, Codex's rollout, is undocumented. A typed message is an
-  `item_completed` event holding a `UserMessage`, and the first
-  `session_meta` line says where the session came from: `exec` and a
-  subagent have no owner. (https://learn.chatgpt.com/docs/hooks)
-- **Tier pick, Antigravity.** The hook is on `invoke_subagent`,
-  `run_workflow` (which runs a script that starts agents), and `swarm` (only
-  when `toolCall.args.action` is `"add"`). A matcher has to match a tool's
-  whole name. The owner picks by typing. Antigravity hands every hook the
-  owner's last message as `lastUserInput`, so the pick is read from there and
-  no session log is opened. A subagent is a conversation of its own that other
-  agents write to as system messages, so its `lastUserInput` is empty and its
-  calls go through. (https://antigravity.google/docs/hooks)
 - **Core cap.** Claude Code drops hook context longer than 10,000 characters
   (https://code.claude.com/docs/en/hooks). The cap is 6,000 because a core
   that long stops being followed.
@@ -236,6 +183,11 @@ agent session.
   push skips its review only while the remote ref still has that tip, and the
   record is dropped as soon as a push is let through. So the pass is spent once
   and cannot outlive a push, even one made from another clone.
+- **Switching the review off.** `review.enabled` is a setting, so the git hook
+  stays registered and switching the review on again needs no install. Git's
+  own switch, `hook.jarvis.enabled` in the git config, still works and
+  `status` reports either. A push that goes out with the review off drops the
+  record of an earlier refusal, like any push let through.
 - **Fixing reviewer.** A pre-push hook cannot change which commits its push
   sends, so a push the reviewer fixed is refused like any other and the fix
   rides on the one unreviewed push that follows. The reviewer commits on
@@ -394,22 +346,19 @@ agent session.
   agent says on which of that agent's events and with what of its own. An
   agent without a file in a hook's folder does not have that hook, so the
   folder is where a gap in parity shows. What only one agent's file needs
-  sits beside it under that agent's name, as `claude_transcript.rs` does, and
-  what the agents share has no agent in its name. Every hook reads the same
-  `HookInput` and answers with the same `Reply`, and only those two files
-  know the JSON an agent hands a hook and reads back from it. Codex names the
-  fields jarvis reads and writes as Claude Code does
+  sits beside it under that agent's name, and
+  what the agents share has no agent in its name. Every hook answers with the
+  same `Reply`, and only `reply.rs` knows the JSON an agent reads back from a
+  hook. Codex names the fields jarvis writes as Claude Code does
   (https://code.claude.com/docs/en/hooks, https://learn.chatgpt.com/docs/hooks).
   Antigravity has names of its own, and its hooks file another layout
   (https://antigravity.google/docs/hooks). So an agent names the `Convention`
-  it follows, and those two files and the one that edits a hooks file each
-  spell out both.
-  A hook asks for its input, because reading it waits until the agent closes
-  the pipe, and delivering the core must not wait on anything.
+  it follows, and `reply.rs` and the file that edits a hooks file each spell
+  out both.
+  No hook reads what the agent writes to its stdin: reading it waits until the
+  agent closes the pipe, and delivering the core must not wait on anything.
   Registration, `status`, the Codex approval and the `hook` command all work
   from `hooks::placements`, so a hook in `hooks::all()` needs no other wiring.
-  What `status` shows of a hook beyond its registration comes from
-  `hooks::checks`.
 - **One hook per event.** The registered command is
   `jarvis hook <agent> <event>`, so one event of an agent runs one hook, which
   a test holds. Naming the hook in the command would change every registered
@@ -424,7 +373,9 @@ agent session.
   it for this home, `'<binary>' --home '<home>' hook <agent> <event>`, whose
   binary is the running one or is named `jarvis`. So hooks written by a binary
   at an older path are still replaced, and a command of the person's that only
-  mentions jarvis is left alone. A hook file
+  mentions jarvis is left alone. Every event in the file is looked through, so
+  an install also removes a hook of an earlier version on an event jarvis has
+  none on any more, as the launch gate's on `PreToolUse` was. A hook file
   that is not a JSON object is an error: jarvis never overwrites configuration
   it could not read. Every top-level key of Antigravity's file is a hook the
   person named. jarvis keeps its own under `jarvis`, and looks under every
@@ -498,6 +449,8 @@ removes.
 
 | Key | Holds |
 | --- | --- |
+| `review.enabled` | Whether a push is reviewed at all. `true` by default. |
+
 | `review.agent` | The agent that reviews every push: `claude` (the default), `codex` or `antigravity`. |
 | `review.model` | The model it reviews on. Without one, the agent's own default. |
 | `review.fix` | Whether the reviewer fixes what it finds and commits it, in repositories that [let it](#letting-the-reviewer-fix). `false` by default. |
@@ -571,7 +524,7 @@ The packaged standards, a folder named with `--standards` and
 | `core/*.md` | Always in context. Capped at 6,000 characters. |
 | `skills/<name>/SKILL.md` | Loaded by the agent when a task needs it, and by the reviewer when it bears on a push. |
 | `skills/review/SKILL.md` | How to review commits. Any agent can use it, and the pre-push reviewer runs it. |
-| `skills/orchestration/SKILL.md` | When to start sub-agents. The launch gate offers the tiers it lists as the sub-items of one list item, each `Name: what it means`. |
+| `skills/orchestration/SKILL.md` | When to start sub-agents, how many, on which model, and how to brief them and check their work. |
 
 After the source or `~/.jarvis/custom` changes, which includes a new binary
 with other packaged standards, `jarvis status` reports the installed copy as
@@ -579,12 +532,11 @@ out of date until the next `jarvis install`.
 
 ## Prompts
 
-jarvis writes no prompt text of its own beyond the two lines that frame the
-tiers when it holds back an agent launch. Every agent gets the standards as
+jarvis writes no prompt text of its own. Every agent gets the standards as
 they are written:
 
 - Session and sub-agent hooks send the core, with nothing around it.
-- A held-back agent launch gets the tier items of the `orchestration` skill.
+
 - The pre-push reviewer gets the core followed by the `review` skill, as a
   session would after loading that skill. It gathers the commits, the diff and
   the other skills itself, with the commands the skill shows.
@@ -599,7 +551,7 @@ jarvis sets for the review:
 | `JARVIS_PUSH_COMMIT_FILE` | For lists larger than 16 KiB, the path to the review's `commits.txt`, with one outgoing commit per line. |
 | `JARVIS_STANDARDS` | The installed standards folder, holding `core/` and `skills/`. |
 | `JARVIS_REVIEW_FIX` | `true` when the reviewer may fix what it finds and commit, `false` otherwise. |
-| `JARVIS_REVIEWING` | `1` during a headless pre-push review, so jarvis's own hooks return without injecting the core a second time or gating tools. |
+| `JARVIS_REVIEWING` | `1` during a headless pre-push review, so jarvis's own hooks return without injecting the core a second time. |
 
 The review skill must ask for a last line of `VERDICT: PASS`, `VERDICT: FIXED`
 or `VERDICT: FAIL`. jarvis reads only that line. `VERDICT: FAIL` or
@@ -613,7 +565,7 @@ never lets a refused push out, and `VERDICT: PASS` has to stand alone.
 | `src/cli.rs` | Command-line definition. |
 | `src/commands/` | One file per command: `install`, `uninstall`, `update`, `clone`, `status`, `settings`, `hook`, `pre_push`. `repo/` holds `init` and `audit`. |
 | `src/agents/` | One file per agent, one per agent's model catalog and one per agent's settings for a repository, plus skill copying and status checks. |
-| `src/agents/hooks/` | What a hook is, the convention an agent's hooks follow, the input and reply every hook shares, and editing an agent's hooks file. One folder per hook: `core_delivery/` and `launch_gate/`, each with a file per agent that runs it. `launch_gate/` also reads the tiers from the skill and the session logs of Claude Code and Codex. |
+| `src/agents/hooks/` | What a hook is, the convention an agent's hooks follow, the reply every hook shares, and editing an agent's hooks file. One folder per hook, today only `core_delivery/`, with a file per agent that runs it. |
 | `src/check/` | The check type, its table and JSON output, the report `status` and `repo audit` print, and a check paired with its remedy. |
 | `src/ui/` | The colour palette and styled messages every command prints through. `prompt/` holds the keyboard-driven picker, checklist and text input. |
 | `src/review/` | Running the reviewer, keeping its transcript, reading its verdict, deciding whether it may fix, counting its fix commits and remembering refused pushes. |
@@ -634,8 +586,9 @@ and the `repo` commands need no changes.
 To add a hook, add a folder in `src/agents/hooks/` with a `mod.rs` holding its
 `Hook` and one file per agent holding that agent's `Provider`, and list the
 hook in `hooks::all()`. It needs an event no other hook of that agent is on.
-A fact about the moment that a hook needs and `HookInput` lacks is added
-there, for every agent.
+A hook on a tool event also needs the agent's matcher for the tools it is
+for, which no hook has today: the entry written to the hooks file and the one
+`status` looks for both get it.
 
 To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 `src/commands/settings.rs`.
@@ -663,14 +616,9 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
   one.
 - A packaged skill is written without its files' permissions, so a script it
   ships is not executable. A skill from a folder keeps them.
-- The Codex launch gate has not run inside Codex. Its matcher and the fields
-  of its input come from Codex's source, and the rollout lines it reads from
-  session logs of Codex 0.170.
-- The question tools of Codex and Antigravity cannot take a tier pick. The
-  owner types it.
-- Antigravity records the prompt of a headless `agy` run like a message the
-  owner typed, so the gate holds back that run's agents as well, unless the
-  prompt picks a tier.
+
+
+
 - jarvis has only run inside Antigravity's CLI, `agy` 1.5.20. Its app and IDE
   read the same hooks file and skills folder.
 - Antigravity has no flag that keeps a person's own rules, skills and hooks out
@@ -689,11 +637,10 @@ To add a setting, add its field in `src/settings.rs` and a `Setting` variant in
 - jarvis looks for the checkout's own folder in Antigravity's
   `trustedWorkspaces`. Whether Antigravity lets a parent folder or a
   worktree's main checkout count is not known.
-- A message that rules a tier out by name, such as "not the expensive tier",
-  still picks it.
+
 - Codex's hooks only work once they are approved with `/hooks`. Until then
-  Codex skips them: sessions start without the standards and agents without
-  a tier. An install that brings a new hook leaves the approved ones as they
+  Codex skips them and sessions start without the standards. An install that
+  brings a new hook leaves the approved ones as they
   are and has `status` ask for the approval again.
 - `status` cannot tell when Codex wants a changed hook approved again; it still
   reports the hook as approved.
