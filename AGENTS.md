@@ -524,7 +524,7 @@ The packaged standards, a folder named with `--standards` and
 | `core/*.md` | Always in context. Capped at 6,000 characters. |
 | `skills/<name>/SKILL.md` | Loaded by the agent when a task needs it, and by the reviewer when it bears on a push. |
 | `skills/review/SKILL.md` | How to review commits. Any agent can use it, and the pre-push reviewer runs it. |
-| `skills/orchestration/SKILL.md` | When to start sub-agents. |
+| `skills/orchestration/SKILL.md` | When to start sub-agents, how many, on which model, and how to brief them and check their work. |
 
 After the source or `~/.jarvis/custom` changes, which includes a new binary
 with other packaged standards, `jarvis status` reports the installed copy as
